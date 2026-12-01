@@ -1,0 +1,106 @@
+---
+# Feed relay sensor files on the host (docs/FEED-RELAY.md): its directory, its
+# local policy, the pinned image's seccomp profile and its single-use
+# enrollment token. Runs after the image signatures are verified and before
+# the stack starts. Idempotent: once the relay has enrolled (its identity is in
+# its volume) no token is issued again; before that, a token older than 50
+# minutes (they live an hour) is replaced so a later run can still enroll.
+- name: Feed relay sensor directory
+  ansible.builtin.file:
+    path: "{{ openctem_feed_relay_sensor_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+# A shared sensor does not start without a local policy. The relay image runs
+# no tool and contacts no target: no private target, no custom template, no
+# callback.
+- name: The relay's local policy
+  ansible.builtin.copy:
+    dest: "{{ openctem_feed_relay_sensor_dir }}/sensor-policy.yaml"
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      # Managed by Ansible (roles/openctem). Local policy of the feed relay sensor.
+      apiVersion: openctem.io/sensor-policy/v1
+      targets:
+        allow_private: false
+      checks:
+        allow: [refresh_content]
+      allow_custom_templates: false
+      allow_interactsh: false
+
+- name: The seccomp profile of the pinned relay image (from the image itself)
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --network=none
+      - --read-only
+      - --cap-drop=ALL
+      - --security-opt=no-new-privileges:true
+      - "{{ openctem_feed_relay_sensor_image }}"
+      - seccomp-profile
+  register: openctem_relay_seccomp
+  changed_when: false
+  check_mode: false
+
+- name: The image gave a seccomp profile
+  ansible.builtin.assert:
+    that: "'\"defaultAction\"' in openctem_relay_seccomp.stdout"
+    fail_msg: "{{ openctem_feed_relay_sensor_image }} printed no seccomp profile (seccomp-profile)."
+    quiet: true
+
+- name: Write the seccomp profile
+  ansible.builtin.copy:
+    dest: "{{ openctem_feed_relay_sensor_dir }}/seccomp.json"
+    content: "{{ openctem_relay_seccomp.stdout }}\n"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Has the relay enrolled (an identity in its volume)
+  ansible.builtin.shell:
+    cmd: >-
+      docker volume inspect {{ openctem_project }}_relay-sensor-data >/dev/null 2>&1
+      && docker run --rm --network none -v {{ openctem_project }}_relay-sensor-data:/d:ro
+      {{ openctem_postgres_ref }} sh -c 'test -n "$(ls -A /d/state 2>/dev/null)"'
+  register: openctem_relay_enrolled
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: The relay's token file (metadata only)
+  ansible.builtin.stat:
+    path: "{{ openctem_feed_relay_sensor_env_file }}"
+    get_checksum: false
+  register: openctem_relay_env
+  no_log: true
+
+# Generated on this server: the value never reaches the controller, the
+# inventory or a log (no_log). The enrollment one-shot registers it with the
+# API's keyed hash; it is spent by the first sensor that presents it.
+- name: A new single-use relay token (not enrolled yet)
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      umask 077
+      x="$(openssl rand -hex 25)"
+      t="octe_${x:0:49}"
+      [[ "$t" =~ ^octe_[0-9a-f]{49}$ ]]
+      tmp="$(mktemp '{{ openctem_feed_relay_sensor_env_file }}.XXXXXX')"
+      printf 'SENSOR_RELAY_ENROLLMENT_TOKEN=%s\nSENSOR_INSTANCE_ENROLLMENT_TOKEN=%s\n' "$t" "$t" > "$tmp"
+      chmod 0400 "$tmp"
+      mv -f "$tmp" '{{ openctem_feed_relay_sensor_env_file }}'
+    executable: /bin/bash
+  changed_when: true
+  no_log: true
+  when:
+    - not ansible_check_mode
+    - >-
+      not openctem_relay_env.stat.exists
+      or (openctem_relay_enrolled.rc != 0
+          and (now(utc=true).timestamp() - openctem_relay_env.stat.mtime) > 3000)

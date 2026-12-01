@@ -96,6 +96,12 @@ console_db_role=false
 if grep -qF ':{?admin_user}' "$src/postgres/least-privilege-roles.sql"; then
   console_db_role=true
 fi
+# Relay tokens: the release's bootstrap-admin designates a relay sensor when it
+# enrolls and prints the relay command for another host (-print-run-command).
+relay_tokens=false
+if grep -qs 'print-run-command' "$work/src/$backend/internal/tools/bootstrapadmin/sensor_token.go"; then
+  relay_tokens=true
+fi
 ( cd "$dest" && sha256sum "${sums[@]}" > SHA256SUMS )
 echo "vendored into $dest"
 echo "openctem_releases entry (verify each with cosign before committing):"
@@ -103,6 +109,7 @@ echo "  $tag:"
 [ "$admin_plane" = false ] || echo "    admin_plane: true"
 [ "$console_service" = false ] || echo "    console_service: true"
 [ "$console_db_role" = false ] || echo "    console_db_role: true"
+[ "$relay_tokens" = false ] || echo "    relay_tokens: true"
 [ "$audit_sink" != removed ] || echo "    admin_audit_sink_removed: true"
 [ "$audit_sink" != required ] || echo "    admin_audit_sink_required: true"
 names=("$server_image" openctem-web openctem-gateway migrations)

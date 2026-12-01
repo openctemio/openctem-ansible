@@ -41,6 +41,9 @@
 - name: The platform feed proxy settings
   ansible.builtin.import_tasks: feed_proxy_checks.yml
 
+- name: The feed relay sensor settings
+  ansible.builtin.import_tasks: feed_relay_checks.yml
+
 - name: The mail relay wiring (roles/mail_relay)
   ansible.builtin.assert:
     that:

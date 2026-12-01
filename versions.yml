@@ -28,6 +28,9 @@
 #                          The roles then render a `console` service and the gateway's console site
 #                          (openctem_admin_site). Set by scripts/vendor-release.sh; v0.10.1 is the
 #                          first release with published images that has it (v0.10.0 was never published).
+#   relay_tokens: true     the release's bootstrap-admin records relay tokens (a relay sensor is designated
+#                          when it enrolls, on every installation) and prints the relay command for another
+#                          host (-print-run-command). openctem_feed_relay_sensor and openctem-relay-command need it.
 #   feed_proxy: true       the API knows OPENCTEM_HTTPSEC_FEED_PROXY / _FEED_NO_PROXY (openctem_feed_proxy,
 #                          openctem_feed_no_proxy, <secrets>/feed_proxy_url); older APIs refuse to start
 #                          with them, so the preflight refuses the settings for a release without it.
@@ -358,6 +361,13 @@ openctem_releases:
     web: ghcr.io/openctemio/openctem-web@sha256:cc405fe02b627f593290d6e095f9c85e752247280c1e56a1f8489a4d630da566
     gateway: ghcr.io/openctemio/openctem-gateway@sha256:4bae845ff489ab132a145d8b297dbc1f2b46419b9ffe93f73e8f27e44f6d6ae5
     migrations: ghcr.io/openctemio/migrations@sha256:88979a53c239d9a9148ac2ed8e0ed603dcc0c6b830991afa0acf00bfc6da7231
+
+# --- Feed relay sensor (openctem_feed_relay_sensor) --------------------------------
+# The sensor's relay profile image (binary only, no tool), by digest. Checked
+# against the sensor release workflow's keyless signature at this tag before it
+# is pulled. Bump with the sensor release (docs/FEED-RELAY.md, "Upgrade").
+openctem_sensor_relay_version: v0.42.1
+openctem_sensor_relay_image: ghcr.io/openctemio/sensor:v0.42.1-relay@sha256:c993b26a4c5d3f6dca24232c422eae7436b07a7e1bf6ada6e7c7d6eac63b09e3
 
 # cosign runs from its own image, pinned by digest.
 openctem_cosign_image: ghcr.io/sigstore/cosign/cosign:v3.1.3@sha256:9e5c2f2edc34351160407ca3416c61855bdf9403c3c5936e0f0be7fc261611b8

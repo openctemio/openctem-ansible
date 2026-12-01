@@ -114,6 +114,13 @@ Cloudflare's edge). The gateway, web, console, Postgres and Redis sit on
 internal networks only and cannot start a connection out. With the optional
 `loopback` ingress the gateway's network is not internal, so it is covered too.
 
+The optional feed relay sensor (`openctem_feed_relay_sensor`,
+[FEED-RELAY.md](FEED-RELAY.md)) has its own network, `relay_egress`. On top of
+the rules above it is limited to HTTPS: from that network only tcp/443 to
+public addresses (and DNS through the host's resolvers) passes; every other
+port is dropped. The relay fetches only the signed feed origins (the signer
+signs, and the sensor fetches, only allowlisted origins).
+
 Left open, the API can still be made to call an address on the operator's own
 network (a tenant-supplied webhook, identity-provider or template URL that
 slipped past the application's SSRF guard): the LAN, the cloud metadata address
@@ -199,6 +206,7 @@ destination, and not another private address, the host or the metadata address.
 | `origin` | gateway (.10), web (.11), api | no (internal) |
 | `data` | api, migrate, db-roles, postgres, redis | no (internal) |
 | `egress_api` | api | yes, outbound only, no container-to-container traffic |
+| `relay_egress` | relay-sensor (optional) | HTTPS (tcp/443) to public addresses only |
 
 `cloudflared` can reach only the gateway. Postgres and Redis are reachable
 only from the API (TLS, passwords) and the one-shot migration jobs. The

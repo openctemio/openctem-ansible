@@ -11,8 +11,10 @@ keeps your site data outside this repository.
   Docker packages) or **Rocky / Alma / RHEL 9**, on any hypervisor or cloud VM.
   Raise either floor with `openctem_min_ubuntu` or `openctem_min_rhel`.
 - Controller: Linux or macOS with Python 3.11–3.13 and ansible-core 2.18.
-- Sensors are not installed here: they run elsewhere and connect to the
-  platform through the same public URL.
+- Scanning sensors are not installed here: they run elsewhere and connect to
+  the platform through the same public URL. The one exception is the optional
+  feed relay sensor ([docs/FEED-RELAY.md](docs/FEED-RELAY.md)), a separate
+  container that only brings the platform's signed feeds.
 
 ```mermaid
 flowchart LR
@@ -306,6 +308,20 @@ settings, the DNS records, troubleshooting).
 ```bash
 # inventory: openctem_mail_relay: true, openctem_mail_relay_from, mail_relay_hostname, mail_relay_sender_domains
 ansible-playbook -i $INV playbooks/52-mail-relay.yml -K -e apply_mail_relay=true   # before the OpenCTEM stage
+```
+
+### 3.8.2 Feed relay sensor (optional)
+
+With a relay sensor the platform makes no outbound feed request: the relay
+downloads the signed feeds and the platform verifies them. One switch adds it
+on this server; one command prints the setup for another host. See
+[docs/FEED-RELAY.md](docs/FEED-RELAY.md).
+
+```bash
+# On this server: inventory openctem_feed_relay_sensor: true, then the OpenCTEM stage
+ansible-playbook -i $INV playbooks/50-openctem.yml -K
+# On another host: run this on the platform server, paste what it prints on that host
+sudo openctem-relay-command
 ```
 
 ### 3.9 Cloudflare
@@ -760,12 +776,10 @@ repository), then set `openctem_signer_ledger: enforce`.
 
 **Feed relay.** With feed relay the OpenCTEM API makes no outbound feed
 requests: a platform-owned shared sensor downloads the signed feed files from
-allowlisted https origins (GET only) and uploads them. This kit installs no
-sensor (see "Sensors are not installed here"), so it has no sensor variables
-and no `-feed-relay` step: the sensor runs elsewhere and relays by default
-when it is a shared sensor with a pinned job-signing key
-(`SENSOR_FEED_RELAY=0` turns it off there; that is host policy and only
-narrows). The kit's only part is the signer's allowlist:
+allowlisted https origins (GET only) and uploads them. The kit can run one on
+this server (`openctem_feed_relay_sensor: true`) and prints the setup of one
+on another host (`sudo openctem-relay-command`); both are in
+[docs/FEED-RELAY.md](docs/FEED-RELAY.md). The signer's allowlist:
 `openctem_sensor_feed_relay_origins` (default `[]`, full https download
 prefixes, matched exactly by the signer, such as
 `https://mirror.example.com/vulnfeed-bundles/releases/latest/download` for a
@@ -773,12 +787,10 @@ mirror whose `VULNFEED_BASE_URL` is
 `https://mirror.example.com/vulnfeed-bundles/releases`). When set, the kit
 renders `SIGNER_FEED_ORIGINS` on the signer container as the official origins
 (`openctem_feed_relay_official_origins`) followed by these: a set
-`SIGNER_FEED_ORIGINS` replaces the signer's built-in official list. Add a mirror there and in that sensor's
-`SENSOR_FEED_RELAY_ORIGINS`; an origin missing on either side is refused. A
-new database created by this kit does not store relay mode (that needs
-`bootstrap-admin sensor-token ... -feed-relay` with a bundled sensor), and an
-existing installation stays direct because its feed delivery setting already
-exists. Choose the delivery mode in the console.
+`SIGNER_FEED_ORIGINS` replaces the signer's built-in official list. The kit's
+own relay sensor gets the same list as `SENSOR_FEED_RELAY_ORIGINS`; a relay on
+another host needs it in its env file. An origin missing on either side is
+refused.
 
 **Key backup.** Losing the key makes every paired sensor refuse new jobs; a
 leaked key lets its holder sign any job. So the key is backed up only
@@ -1039,7 +1051,7 @@ requirements.yml         exact collection versions
 inventories/example/     example inventory; copy it outside the repository
 docs/                    Cloudflare, firewall, docs-site page
 scripts/vendor-release.sh   add an OpenCTEM release (reads server/deploy, or api/deploy in releases from before the backend directory rename; the server image is openctem-server from v0.23.0, openctem-api before, both under the key api)
-tests/                   render.yml, vendor-release-layout.sh, console.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, registry-mirror.sh, cloudflared-restart.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD)
+tests/                   render.yml, vendor-release-layout.sh, console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, registry-mirror.sh, cloudflared-restart.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD)
 ```
 
 Tests never touch your workstation's containers: `tests/smoke.sh` and
