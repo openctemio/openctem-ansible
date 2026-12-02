@@ -1,0 +1,9 @@
+{{ {'mailboxes': {'edge': {
+     'type': 's3',
+     'endpoint': edge_sensor_s3_endpoint | regex_replace('/$', ''),
+     'region': edge_sensor_s3_region,
+     'bucket': edge_sensor_s3_bucket,
+     'prefix': edge_sensor_s3_prefix,
+     'path_style': edge_sensor_s3_path_style | bool,
+     'access_key_file': '/etc/openctem-edge/mailbox/access_key',
+     'secret_key_file': '/etc/openctem-edge/mailbox/secret_key'}}} | to_nice_json }}

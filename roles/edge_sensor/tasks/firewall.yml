@@ -1,0 +1,82 @@
+---
+# Inbound firewall of the edge host: one nftables table of its own
+# (inet openctem_edge, policy drop), loaded at boot by a oneshot unit. It
+# replaces only itself (never `flush ruleset`), so Docker's own rules stay.
+- name: Is ufw active
+  ansible.builtin.command: ufw status
+  register: edge_sensor_ufw
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Services of this host (is firewalld running)
+  ansible.builtin.service_facts:
+
+- name: Refuse to run next to another host firewall
+  ansible.builtin.assert:
+    that:
+      - "'Status: active' not in (edge_sensor_ufw.stdout | default(''))"
+      - (ansible_facts.services['firewalld.service'].state | default('')) != 'running'
+    fail_msg: >-
+      ufw or firewalld is active on this host. The edge role keeps the inbound firewall in its own
+      nftables table, and a second firewall would block the ports it opens (or leave others open).
+      Disable the other firewall, or set edge_sensor_firewall: false and open only these yourself:
+      {{ edge_sensor_open_ports | join('; ') }}.
+
+# Read without become: sudo drops SSH_CLIENT from the environment.
+- name: Read this session's SSH_CLIENT (no become)
+  ansible.builtin.command: printenv SSH_CLIENT
+  become: false
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  register: edge_sensor_ssh_client
+
+- name: Check the controller is inside the admin ranges (lockout guard)
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+      - -c
+      - |
+        import ipaddress, sys
+        ip = ipaddress.ip_address(sys.argv[1])
+        sys.exit(0 if any(ip in ipaddress.ip_network(c, strict=False) for c in sys.argv[2].split()) else 1)
+      - "{{ (edge_sensor_ssh_client.stdout | default('')).split(' ') | first | default('0.0.0.0', true) }}"
+      - "{{ edge_sensor_admin_cidrs | join(' ') }}"
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  register: edge_sensor_inside
+
+- name: Refuse to lock this session out
+  ansible.builtin.assert:
+    that: edge_sensor_inside.rc == 0
+    fail_msg: >-
+      This controller ({{ (edge_sensor_ssh_client.stdout | default('')).split(' ') | first }}) is not inside
+      edge_sensor_admin_cidrs {{ edge_sensor_admin_cidrs }}: not enforcing the firewall.
+
+- name: Firewall rules (checked by nft before they are written)
+  ansible.builtin.template:
+    src: firewall.nft.j2
+    dest: "{{ edge_sensor_root }}/firewall.nft"
+    owner: root
+    group: root
+    mode: '0600'
+    validate: nft -c -f %s
+  register: edge_sensor_nft
+
+- name: Boot unit that loads the rules
+  ansible.builtin.template:
+    src: openctem-edge-firewall.service.j2
+    dest: /etc/systemd/system/openctem-edge-firewall.service
+    owner: root
+    group: root
+    mode: '0644'
+  register: edge_sensor_nft_unit
+
+- name: Load the rules now and at boot
+  ansible.builtin.systemd_service:
+    name: openctem-edge-firewall.service
+    enabled: true
+    state: "{{ 'restarted' if (edge_sensor_nft.changed or edge_sensor_nft_unit.changed) else 'started' }}"
+    daemon_reload: "{{ edge_sensor_nft_unit.changed }}"

@@ -1,0 +1,30 @@
+---
+# Test values for tests/edge-sensor.sh (documentation names and addresses,
+# fixture digests and keys that open nothing).
+openctem_sensor_releases:
+  v0.99.0:
+    sensor: ghcr.io/openctemio/sensor@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    outbox: ghcr.io/openctemio/sensor@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  v0.98.0:
+    sensor: ghcr.io/openctemio/sensor@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+edge_sensor_version: v0.99.0
+admin_cidrs: [192.0.2.0/24]
+edge_sensor_s3_endpoint: https://s3.example.com
+edge_sensor_s3_region: region-1
+edge_sensor_s3_bucket: openctem-edge
+edge_sensor_s3_prefix: site1
+edge_sensor_s3_access_key: fixture-edge-access
+edge_sensor_s3_secret_key: fixture-edge-secret
+edge_sensor_outbox_client_pins: ['sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc']
+edge_sensor_wg_relay_public_key: 'QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ='
+edge_relay_s3_endpoint: https://s3.example.com
+edge_relay_s3_region: region-1
+edge_relay_s3_bucket: openctem-edge
+edge_relay_s3_prefix: site1
+edge_relay_s3_access_key: fixture-relay-access
+edge_relay_s3_secret_key: fixture-relay-secret
+edge_relay_wg_edge_public_key: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
+edge_relay_wg_endpoint: 198.51.100.20:51820
+edge_relay_outbox_server_cert: 'MIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIBMIIB'
+edge_relay_outbox_host: 198.51.100.20
+edge_relay_dir_path: /srv/openctem-edge-carry

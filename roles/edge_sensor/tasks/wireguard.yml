@@ -1,0 +1,42 @@
+---
+# Edge side of the WireGuard tunnel. The key is made on this host and never
+# leaves it; only the public key is printed. The interface comes up once the
+# relay's public key is known (second run).
+- name: WireGuard folder
+  ansible.builtin.file:
+    path: /etc/wireguard
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: WireGuard private key (made once, on this host)
+  ansible.builtin.shell:
+    cmd: umask 077 && wg genkey > /etc/wireguard/{{ edge_sensor_wg_interface }}.key
+    creates: /etc/wireguard/{{ edge_sensor_wg_interface }}.key
+  no_log: true
+
+- name: WireGuard public key
+  ansible.builtin.shell:
+    cmd: wg pubkey < /etc/wireguard/{{ edge_sensor_wg_interface }}.key
+  register: edge_sensor_wg_pub
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: WireGuard interface
+  ansible.builtin.template:
+    src: wireguard.conf.j2
+    dest: /etc/wireguard/{{ edge_sensor_wg_interface }}.conf
+    owner: root
+    group: root
+    mode: '0600'
+  register: edge_sensor_wg_conf
+  when: edge_sensor_wg_relay_public_key | length > 0
+
+- name: Bring the interface up now and at boot
+  ansible.builtin.systemd_service:
+    name: wg-quick@{{ edge_sensor_wg_interface }}
+    enabled: true
+    state: "{{ 'restarted' if edge_sensor_wg_conf.changed else 'started' }}"
+  when: edge_sensor_wg_relay_public_key | length > 0 and not ansible_check_mode

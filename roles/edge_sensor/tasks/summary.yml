@@ -1,0 +1,30 @@
+---
+# What the operator needs next, in one message: the values the relay host
+# takes (public key, certificate; nothing secret) and the pairing check.
+- name: For the relay host and the console
+  ansible.builtin.debug:
+    msg: >-
+      {{
+        ['Edge sensor, mode ' ~ edge_sensor_mode ~ '.']
+        + (['Inbound open: ' ~ (edge_sensor_open_ports | join('; ')) ~ '.'])
+        + (['WARNING: this opens port 443 to the listed addresses (' ~ (edge_sensor_outbox_allow_from | join(', ')) ~ ').']
+           if edge_sensor_mode == 'public' else [])
+        + (['WireGuard public key of this host (relay: edge_relay_wg_edge_public_key): ' ~ (edge_sensor_wg_pub.stdout | default('') | trim)]
+           if edge_sensor_mode == 'wireguard' else [])
+        + (['Outbox certificate (relay: edge_relay_outbox_server_cert): ' ~ (edge_sensor_outbox_cert | default(''))]
+           if edge_sensor_uses_outbox | bool else [])
+        + (['Waiting for the relay: run playbooks/72-edge-relay.yml on the relay host, then run this play again with '
+            ~ ('edge_sensor_wg_relay_public_key and ' if edge_sensor_mode == 'wireguard' else '')
+            ~ 'edge_sensor_outbox_client_pins from its output.']
+           if edge_sensor_uses_outbox | bool and not (edge_sensor_outbox_ready | bool) else [])
+        + (['Check: ' ~ edge_sensor_check ~ '. Compare it with the check in the console, then approve there.']
+           if edge_sensor_check | default('') | length > 0 else [])
+        + (['Paired; the edge is running (it starts work once it reads its first scope document).']
+           if edge_sensor_paired | default(false) | bool else [])
+        + (['Not paired yet: in the console add an edge sensor (Settings > Integrations > External scanning),'
+            ~ ' then run this play again with -e edge_pair_code=<the code>.']
+           if not (edge_sensor_paired | default(false) | bool) and edge_sensor_pair_mode == 'console' else [])
+        + (['Not paired yet (strict pairing): on this host run `docker compose -p ' ~ edge_sensor_project ~ ' -f ' ~ edge_sensor_root
+            ~ '/compose.yml run --rm edge edge pair`, type the code, then run this play again.']
+           if not (edge_sensor_paired | default(false) | bool) and edge_sensor_pair_mode == 'deny' else [])
+      }}

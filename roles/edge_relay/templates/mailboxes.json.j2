@@ -1,0 +1,18 @@
+{% if edge_relay_mode == 's3' %}
+{%   set box = {'type': 's3',
+                'endpoint': edge_relay_s3_endpoint | regex_replace('/$', ''),
+                'region': edge_relay_s3_region,
+                'bucket': edge_relay_s3_bucket,
+                'prefix': edge_relay_s3_prefix,
+                'path_style': edge_relay_s3_path_style | bool,
+                'access_key_file': edge_relay_dir ~ '/access_key',
+                'secret_key_file': edge_relay_dir ~ '/secret_key'} %}
+{% elif edge_relay_mode == 'dir' %}
+{%   set box = {'type': 'dir', 'path': edge_relay_dir_path} %}
+{% else %}
+{%   set box = {'type': 'outbox',
+                'url': edge_relay_outbox_url,
+                'key_file': edge_relay_dir ~ '/outbox-client.key',
+                'server_cert': edge_relay_outbox_server_cert} %}
+{% endif %}
+{{ {'mailboxes': {edge_relay_mailbox_name: box}} | to_nice_json }}

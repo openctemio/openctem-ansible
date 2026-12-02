@@ -1,0 +1,111 @@
+---
+# Edge sensor on a host outside your network (docs/EDGE-SENSOR.md). It checks
+# only the public scope the platform signed and hands sealed results to a
+# mailbox. It never listens; in the outbox modes a separate outbox container
+# serves the sealed objects to your relay sensor.
+
+# How the sealed objects travel:
+#   s3         a bucket you own (recommended): no inbound port on this host
+#   wireguard  an outbox inside a WireGuard tunnel your relay host dials:
+#              only the WireGuard UDP port is open
+#   public     an outbox on TCP 443, open only to edge_outbox_allow_from
+#   dir        a folder carried across (air-gapped sites): no inbound port
+edge_sensor_mode: s3
+
+# Sensor release: a key of openctem_sensor_releases in versions.yml (both
+# image digests come from there). The role refuses to run without it.
+edge_sensor_version: ''
+# Keyless signature identity: the sensor release workflow at that exact tag.
+edge_sensor_cosign_identity: "https://github.com/openctemio/sensor/.github/workflows/docker-publish.yml@refs/tags/{{ edge_sensor_version }}"
+edge_sensor_cosign_issuer: https://token.actions.githubusercontent.com
+
+# Compose project and folders on the edge host.
+edge_sensor_project: openctem-edge
+# Root's: compose file, seccomp profile, firewall rules. The mailbox settings
+# and bucket keys live in <root>/mailbox (the sensor user's, 0700) and the
+# outbox's TLS key in <root>/outbox-tls (the sensor user's, 0700).
+edge_sensor_root: /etc/openctem-edge
+# The outbox and inbox folders (wireguard, public) or the carried folder (dir).
+edge_sensor_data_root: /srv/openctem-edge
+# The user the sensor and outbox images run as (numeric).
+edge_sensor_uid: 999
+edge_sensor_gid: 999
+edge_sensor_mem: 1g
+edge_sensor_pids: 512
+edge_sensor_outbox_mem: 128m
+
+# Pairing: console (default) takes the code from -e edge_pair_code (never
+# logged, never written to a file). deny: the edge accepts only a code a
+# person types on this host (docs/EDGE-SENSOR.md, "Strict pairing").
+edge_sensor_pair_mode: console
+# How long the role waits for the relay to put the pairing offer in the
+# mailbox (retries x delay seconds; codes expire after 30 minutes).
+edge_sensor_pair_retries: 20
+edge_sensor_pair_delay: 30
+
+# --- s3 -------------------------------------------------------------------------
+# The bucket's S3 endpoint (https only), region, bucket and prefix. The edge's
+# own bucket keys come from an ansible-vault file: edge_sensor_s3_access_key and
+# edge_sensor_s3_secret_key (written 0600 for the sensor user only).
+edge_sensor_s3_endpoint: ''
+edge_sensor_s3_region: ''
+edge_sensor_s3_bucket: ''
+edge_sensor_s3_prefix: ''
+edge_sensor_s3_path_style: false
+
+# --- wireguard ------------------------------------------------------------------
+edge_sensor_wg_interface: wg-openctem
+edge_sensor_wg_port: 51820
+# Tunnel addresses (a private /30 of your choice; the outbox binds the first).
+edge_sensor_wg_address: 10.77.0.1
+edge_sensor_wg_relay_address: 10.77.0.2
+# The relay host's WireGuard public key (printed by playbooks/72-edge-relay.yml).
+edge_sensor_wg_relay_public_key: ''
+# Optional: only these IPv4 ranges may send to the WireGuard port. Empty: any
+# (the port answers nothing to a packet without a valid key).
+edge_sensor_wg_allow_from: []
+
+# --- outbox (wireguard, public) -----------------------------------------------------
+# Pins of the relay's outbox key (sha256:<hex>, printed by the relay play).
+edge_sensor_outbox_client_pins: []
+edge_sensor_outbox_port: 8443
+# public: the only IPv4 ranges that may reach TCP 443 (your relay's public
+# address). Set edge_outbox_allow_from in the inventory; the role refuses to
+# open the port without it.
+edge_sensor_outbox_allow_from: "{{ edge_outbox_allow_from | default([]) }}"
+
+# --- firewall -------------------------------------------------------------------
+# The role owns the host's inbound firewall through its own nftables table
+# (inet openctem_edge): SSH from the admin ranges, and per mode nothing else
+# (s3, dir), the WireGuard port (wireguard) or TCP 443 from the allow-list
+# (public). It refuses to run while ufw or firewalld is active. false: you run
+# the firewall yourself; the role prints what must be open.
+edge_sensor_firewall: true
+edge_sensor_admin_cidrs: "{{ admin_cidrs | default([]) }}"
+edge_sensor_ssh_port: "{{ firewall_ssh_port | default(22) }}"
+
+# Image references as pulled (versions.yml pins, with the ghcr.io/openctemio
+# prefix replaced by openctem_registry_mirror when it is set).
+edge_sensor_release: "{{ openctem_sensor_releases[edge_sensor_version] | default({}) }}"
+edge_sensor_image_prefix: >-
+  {{ (openctem_registry_mirror | default('') | trim('/') ~ '/')
+  if openctem_registry_mirror | default('') | length > 0 else 'ghcr.io/openctemio/' }}
+edge_sensor_sensor_ref: "{{ (edge_sensor_release.sensor | default('')) | replace('ghcr.io/openctemio/', edge_sensor_image_prefix) }}"
+edge_sensor_outbox_ref: "{{ (edge_sensor_release.outbox | default('')) | replace('ghcr.io/openctemio/', edge_sensor_image_prefix) }}"
+edge_sensor_uses_outbox: "{{ edge_sensor_mode in ['wireguard', 'public'] }}"
+# The images this host runs, checked before anything is pulled.
+edge_sensor_images: >-
+  {{ {'sensor': edge_sensor_sensor_ref}
+  | combine({'outbox': edge_sensor_outbox_ref} if edge_sensor_uses_outbox | bool else {}) }}
+# The outbox starts once it knows the relay's pin (and, in wireguard mode, the
+# relay's WireGuard key): on the first run the role only makes this host's keys.
+edge_sensor_outbox_ready: >-
+  {{ edge_sensor_uses_outbox | bool and edge_sensor_outbox_client_pins | length > 0
+  and (edge_sensor_mode != 'wireguard' or edge_sensor_wg_relay_public_key | length > 0) }}
+# What must be open inbound, in plain words (printed when you run the firewall yourself).
+edge_sensor_open_ports: >-
+  {{ ['TCP ' ~ edge_sensor_ssh_port ~ ' (SSH) from your admin ranges only']
+  + (['UDP ' ~ edge_sensor_wg_port ~ ' (WireGuard)'] if edge_sensor_mode == 'wireguard' else [])
+  + (['TCP 443 to ' ~ edge_sensor_outbox_port ~ ' (the outbox) from ' ~ (edge_sensor_outbox_allow_from | join(', ')) ~ ' only']
+     if edge_sensor_mode == 'public' else [])
+  + (['nothing else'] ) }}

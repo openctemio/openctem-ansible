@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+# Edge side of the tunnel (roles/edge_sensor). It never dials: the relay host
+# inside your network brings the tunnel up. The private key stays in
+# /etc/wireguard/{{ edge_sensor_wg_interface }}.key (0600), never in this file.
+[Interface]
+Address = {{ edge_sensor_wg_address }}/32
+ListenPort = {{ edge_sensor_wg_port }}
+PostUp = wg set %i private-key /etc/wireguard/{{ edge_sensor_wg_interface }}.key
+
+[Peer]
+# The relay host. Only its tunnel address is routed here.
+PublicKey = {{ edge_sensor_wg_relay_public_key }}
+AllowedIPs = {{ edge_sensor_wg_relay_address }}/32
