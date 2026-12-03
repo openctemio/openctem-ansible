@@ -527,10 +527,20 @@ services:
 {% if openctem_sensor_feed_relay_origins | length > 0 %}
       SIGNER_FEED_ORIGINS: {{ (openctem_feed_relay_official_origins + openctem_sensor_feed_relay_origins) | join(',') | to_json }}
 {% endif %}
+{% if openctem_feed_relay_sensor | bool %}
+      # The public key goes to signer-pub, which only this container writes
+      # and only the relay sensor mounts (read-only): the relay pins it, so a
+      # compromised API cannot choose the key the relay trusts. Never mounted
+      # into the API.
+      SIGNER_PUBLISH_DIR: /var/lib/openctem-signer-pub
+{% endif %}
     volumes:
       - signer-keys:/var/lib/openctem-signer/keys
       - signer-state:/var/lib/openctem-signer/state
       - signer-socket:/run/openctem-signer
+{% if openctem_feed_relay_sensor | bool %}
+      - signer-pub:/var/lib/openctem-signer-pub
+{% endif %}
     healthcheck:
       test: ["CMD", "/app/openctem-signer", "healthcheck"]
       interval: 10s
@@ -544,6 +554,97 @@ services:
         limits:
           pids: 64
           memory: {{ openctem_mem_signer }}
+    logging: *logging
+
+{% endif %}
+{% if openctem_feed_relay_sensor | bool %}
+  # --- Feed relay sensor (docs/FEED-RELAY.md) ----------------------------------
+  # One-shot: registers the relay's single-use token (generated on this server,
+  # <secrets>/relay-sensor.env) as a relay token. The platform designates the
+  # sensor that enrolls with it as a feed relay; a new installation starts in
+  # relay mode, an existing one keeps its mode. A value already registered is
+  # left alone, so every `up` may run it again. Its output is not logged.
+  relay-sensor-enrollment:
+    image: {{ img.api }}
+    entrypoint: ["/app/bootstrap-admin"]
+    command:
+      - sensor-token
+      - -from-env
+      - SENSOR_RELAY_ENROLLMENT_TOKEN
+      - -name={{ openctem_feed_relay_sensor_name }}
+      - -reason=feed relay sensor of the installer kit
+      - -feed-relay
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: openctem_app
+      DB_MIGRATE_USER: openctem_migrator
+      DB_NAME: openctem
+      DB_SSLMODE: require
+    # DB_MIGRATE_PASSWORD, APP_ENCRYPTION_KEY; SENSOR_RELAY_ENROLLMENT_TOKEN
+    env_file:
+      - {{ openctem_secrets_dir }}/bootstrap-admin.env
+      - {{ openctem_feed_relay_sensor_env_file }}
+    depends_on:
+      db-grants:
+        condition: service_completed_successfully
+    networks: [data]
+    <<: *hardening
+    read_only: true
+    restart: "no"
+    logging:
+      driver: none
+
+  # The relay: the sensor's relay image (its binary only, no tool). It reports
+  # feed.relay@1 and nothing else, so it is never offered a scan. Its own
+  # outbound network: the firewall role lets it reach public addresses on 443
+  # only. It reaches the platform at its public URL, like any sensor.
+  relay-sensor:
+    image: {{ openctem_feed_relay_sensor_image }}
+    environment:
+      SENSOR_API_URL: {{ openctem_feed_relay_sensor_api_url | to_json }}
+      SENSOR_NAME: {{ openctem_feed_relay_sensor_name | to_json }}
+      # The job signer's public key, published by the signer (pinned).
+      SENSOR_JOB_SIGNING_KEYS_FILE: /etc/openctem/signer-pub/signer.pub
+      SENSOR_STATE_DIR: /var/lib/openctem/state
+      SENSOR_OUTBOX_DIR: /var/lib/openctem/outbox
+      SENSOR_SHARED_MODE: "1"
+      SENSOR_SANDBOX: required
+      SENSOR_SANDBOX_NETWORK: required
+      SENSOR_LOCAL_POLICY: /etc/openctem/sensor-policy.yaml
+      SENSOR_FEED_RELAY: "1"
+{% if openctem_sensor_feed_relay_origins | length > 0 %}
+      SENSOR_FEED_RELAY_ORIGINS: {{ openctem_sensor_feed_relay_origins | join(',') | to_json }}
+{% endif %}
+    # SENSOR_INSTANCE_ENROLLMENT_TOKEN (single use; ignored once enrolled)
+    env_file:
+      - {{ openctem_feed_relay_sensor_env_file }}
+    volumes:
+      # The relay's identity (state/): back it up like a credential.
+      - relay-sensor-data:/var/lib/openctem
+      - {{ openctem_feed_relay_sensor_dir }}/sensor-policy.yaml:/etc/openctem/sensor-policy.yaml:ro
+      - signer-pub:/etc/openctem/signer-pub:ro
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      # The seccomp profile of the pinned image (taken from the image itself).
+      - seccomp={{ openctem_feed_relay_sensor_dir }}/seccomp.json
+    read_only: true
+    depends_on:
+      relay-sensor-enrollment:
+        condition: service_completed_successfully
+      signer:
+        condition: service_healthy
+    networks: [relay_egress]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          pids: 128
+          memory: {{ openctem_feed_relay_sensor_mem }}
+          cpus: "{{ openctem_feed_relay_sensor_cpus }}"
     logging: *logging
 
 {% endif %}
@@ -713,6 +814,10 @@ volumes:
   signer-state:
   signer-socket:
 {% endif %}
+{% if openctem_feed_relay_sensor | bool %}
+  signer-pub:
+  relay-sensor-data:
+{% endif %}
 
 networks:
   tunnel:
@@ -736,6 +841,15 @@ networks:
     ipam:
       config:
         - subnet: {{ openctem_net_egress_api }}.0/24
+{% if openctem_feed_relay_sensor | bool %}
+  # The feed relay sensor's own outbound network (nothing else joins it).
+  relay_egress:
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"
+    ipam:
+      config:
+        - subnet: {{ openctem_net_relay_egress }}.0/24
+{% endif %}
 {% if openctem_mail_relay | bool %}
   # The mail relay's submission network (internal), created by its own stack
   # (roles/mail_relay): only the API and the one-shot tools join it.

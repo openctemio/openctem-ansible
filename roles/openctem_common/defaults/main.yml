@@ -82,6 +82,14 @@ openctem_mail_relay_from: ''  # noqa: var-naming[no-role-prefix]
 # host and mounted read-only where the one-shot tools need it.
 openctem_mail_relay_ca_file: "{{ openctem_secrets_dir }}/mail_relay_ca/ca.crt"  # noqa: var-naming[no-role-prefix]
 
+# Optional feed relay sensor on this host (docs/FEED-RELAY.md): a container
+# from the sensor's relay image that downloads the platform's signed feeds and
+# hands them to the API, so the API needs no outbound feed access. Off by
+# default. Its own outbound network: the firewall role lets it reach public
+# addresses on 443 only (DNS through the host's resolvers), nothing else.
+openctem_feed_relay_sensor: false  # noqa: var-naming[no-role-prefix]
+openctem_net_relay_egress: 172.30.88  # noqa: var-naming[no-role-prefix]
+
 # Outbound policy of the stack's containers (roles/firewall, docs/FIREWALL.md):
 #   open        no restriction beyond the networks (the API can reach any address)
 #   restricted  containers on the outbound networks cannot reach private,

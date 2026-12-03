@@ -91,4 +91,45 @@ if dc config --services | grep -qx console; then
 {% endif %}
 fi
 {% endif %}
+{% if openctem_feed_relay_sensor | bool %}
+# Feed relay sensor (docs/FEED-RELAY.md): enrolled, designated and online, and
+# the age of the last relayed feed import. A relay that has run for under 15
+# minutes may still be enrolling: a warning, never a rollback.
+relay_name='{{ openctem_feed_relay_sensor_name }}'
+{% raw %}
+if dc config --services | grep -qx relay-sensor; then
+	q() { dc exec -T postgres psql -U postgres -d openctem -qAt -v ON_ERROR_STOP=1 -c "$1" 2>/dev/null; }
+	warn() { echo "WARN $*"; }
+	online="$(q "SELECT count(*) FROM sensors s
+		JOIN platform_settings p ON p.key = 'egress.mode.feeds'
+		JOIN LATERAL jsonb_array_elements_text(COALESCE(p.value->'sensor_ids', '[]'::jsonb)) d(id) ON d.id = s.id::text
+		WHERE s.tenant_id IS NULL AND s.status = 'active' AND s.name = '$relay_name'
+		AND s.last_seen_at > now() - interval '10 minutes'")"
+	if [ "${online:-0}" -ge 1 ] 2> /dev/null; then
+		ok "feed relay sensor $relay_name enrolled, designated and online"
+	else
+		started="$(docker inspect -f '{{.State.StartedAt}}' "$(dc ps -q relay-sensor)" 2> /dev/null || true)"
+		up=$(($(date +%s) - $(date -d "${started:-now}" +%s 2> /dev/null || date +%s)))
+		if [ "$up" -lt 900 ]; then
+			warn "feed relay sensor $relay_name not designated and online yet (running ${up}s; logs: docker compose logs relay-sensor)"
+		else
+			bad "feed relay sensor $relay_name not designated and online after ${up}s (docker compose logs relay-sensor)"
+		fi
+	fi
+	mode="$(q "SELECT value->>'mode' FROM platform_settings WHERE key = 'egress.mode.feeds'")"
+	if [ "$mode" != relay ]; then
+		warn "feed delivery is '${mode:-direct}': choose Relay in the console (System > Feed delivery) to use the relay"
+	else
+		age="$(q "SELECT COALESCE(extract(epoch FROM now() - max(created_at))::bigint, -1) FROM feed_relay_rounds WHERE feed = 'vulnfeed' AND phase = 'imported'")"
+		if [ "${age:--1}" -lt 0 ] 2> /dev/null; then
+			warn "no relayed vulnerability feed import yet"
+		elif [ "$age" -gt 172800 ]; then
+			warn "last relayed vulnerability feed import $((age / 3600)) hours ago (over 48)"
+		else
+			ok "last relayed vulnerability feed import $((age / 3600)) hours ago"
+		fi
+	fi
+fi
+{% endraw %}
+{% endif %}
 exit "$fail"
