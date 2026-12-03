@@ -1,0 +1,108 @@
+# {{ ansible_managed }}
+# Edge sensor (roles/edge_sensor, docs/EDGE-SENSOR.md), mode {{ edge_sensor_mode }}.
+#   edge    checks the public scope the platform signed; never listens; its keys
+#           and state are on the volume `state`, which no other container mounts
+{% if edge_sensor_uses_outbox | bool %}
+#   outbox  serves the sealed objects read-only and takes sealed scope documents;
+#           runs no tool and holds no key of the link
+{% endif %}
+services:
+  edge:
+    image: {{ edge_sensor_sensor_ref }}
+    command: ["edge", "run"]
+    user: "{{ edge_sensor_uid }}:{{ edge_sensor_gid }}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+{% if edge_sensor_mode == 's3' %}
+      SENSOR_EDGE_MAILBOX: /etc/openctem-edge/mailbox/mailbox.json
+{% elif edge_sensor_mode == 'dir' %}
+      SENSOR_EDGE_MAILBOX: dir:/srv/mailbox
+{% else %}
+      SENSOR_EDGE_MAILBOX: outbox:/srv/outbox
+      SENSOR_EDGE_INBOX: /srv/inbox
+{% endif %}
+{% if edge_sensor_pair_mode == 'deny' %}
+      SENSOR_EDGE_PAIR: deny
+{% endif %}
+    volumes:
+      - state:/var/lib/openctem
+{% if edge_sensor_mode == 's3' %}
+      - {{ edge_sensor_root }}/mailbox:/etc/openctem-edge/mailbox:ro
+{% elif edge_sensor_mode == 'dir' %}
+      - {{ edge_sensor_data_root }}/dir:/srv/mailbox
+{% else %}
+      - {{ edge_sensor_data_root }}/outbox:/srv/outbox
+      - {{ edge_sensor_data_root }}/inbox:/srv/inbox:ro
+{% endif %}
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp={{ edge_sensor_root }}/sensor-seccomp.json
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          pids: {{ edge_sensor_pids }}
+          memory: {{ edge_sensor_mem }}
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    networks:
+      egress: {}
+{% if edge_sensor_uses_outbox | bool %}
+
+  outbox:
+    image: {{ edge_sensor_outbox_ref }}
+    command:
+{% if edge_sensor_mode == 'wireguard' %}
+      - --listen={{ edge_sensor_wg_address }}:{{ edge_sensor_outbox_port }}
+{% else %}
+      - --listen=0.0.0.0:{{ edge_sensor_outbox_port }}
+      - --public
+{% for c in edge_sensor_outbox_allow_from %}
+      - --allow-from={{ c }}
+{% endfor %}
+{% endif %}
+      - --outbox-dir=/srv/outbox
+      - --inbox-dir=/srv/inbox
+      - --tls-key-file=/etc/openctem-outbox/tls.key
+{% for p in edge_sensor_outbox_client_pins %}
+      - --client-pin={{ p }}
+{% endfor %}
+    user: "{{ edge_sensor_uid }}:{{ edge_sensor_gid }}"
+    # Host network: it binds the {{ 'WireGuard address' if edge_sensor_mode == 'wireguard' else 'port the firewall redirects 443 to' }},
+    # and the host firewall (table inet openctem_edge) decides who reaches it.
+    network_mode: host
+    read_only: true
+    volumes:
+      # Never the edge's state volume: the outbox holds no key of the link.
+      - {{ edge_sensor_data_root }}/outbox:/srv/outbox:ro
+      - {{ edge_sensor_data_root }}/inbox:/srv/inbox
+      - {{ edge_sensor_root }}/outbox-tls:/etc/openctem-outbox:ro
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          pids: 64
+          memory: {{ edge_sensor_outbox_mem }}
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+{% endif %}
+
+volumes:
+  state: {}
+
+networks:
+  egress:
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"

@@ -1,0 +1,120 @@
+---
+# Settings checks of the edge sensor. Every value that reaches a compose file,
+# the firewall rules or the WireGuard config is checked here first, so no
+# inventory value can add a rule, a flag or a mount (tests/edge-sensor.sh).
+- name: Mode, release and image digests
+  ansible.builtin.assert:
+    that:
+      - edge_sensor_mode in ['s3', 'wireguard', 'public', 'dir']
+      - edge_sensor_version is match('^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$')
+      - edge_sensor_version in openctem_sensor_releases
+      - edge_sensor_images.values() | reject('match', '^[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$') | list | length == 0
+    fail_msg: >-
+      Set edge_sensor_mode (s3, wireguard, public or dir) and edge_sensor_version, a key of
+      openctem_sensor_releases in versions.yml with the sensor{{ ' and outbox' if edge_sensor_uses_outbox | bool else '' }}
+      image pinned by digest. The entry is added after the sensor release that ships edge mode;
+      without it nothing is installed.
+    quiet: true
+
+- name: Folders, project and user
+  ansible.builtin.assert:
+    that:
+      - edge_sensor_project is match('^[a-z0-9][a-z0-9_-]*$')
+      - edge_sensor_project not in (openctem_protected_projects | default([]))
+      - edge_sensor_root is match('^/[A-Za-z0-9._/-]+$') and '..' not in edge_sensor_root
+      - edge_sensor_data_root is match('^/[A-Za-z0-9._/-]+$') and '..' not in edge_sensor_data_root
+      - edge_sensor_root != edge_sensor_data_root
+      - edge_sensor_uid | int > 0 and edge_sensor_gid | int > 0
+      - edge_sensor_mem is match('^[0-9]+[kmg]$') and edge_sensor_outbox_mem is match('^[0-9]+[kmg]$')
+      - edge_sensor_pids | int > 0
+      - edge_sensor_pair_mode in ['console', 'deny']
+    fail_msg: >-
+      edge_sensor_project is a plain name; edge_sensor_root and edge_sensor_data_root are two different absolute paths;
+      the sensor runs as a numeric non-root user; edge_sensor_pair_mode is console or deny.
+    quiet: true
+
+- name: Pairing code (never logged)
+  ansible.builtin.assert:
+    that:
+      - (edge_pair_code | default('') | length == 0)
+        or (edge_pair_code is match('^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$'))
+      - not (edge_sensor_pair_mode == 'deny' and edge_pair_code | default('') | length > 0)
+    fail_msg: >-
+      edge_pair_code is the code the console shows (four groups of four characters). With
+      edge_sensor_pair_mode=deny a code from the command line is refused: type it on the edge host
+      (docs/EDGE-SENSOR.md, "Strict pairing").
+    quiet: true
+  no_log: true
+
+- name: Bucket settings (s3)
+  ansible.builtin.assert:
+    that:
+      - edge_sensor_s3_endpoint is match('^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$')
+      - edge_sensor_s3_region is match('^[A-Za-z0-9-]{0,64}$')
+      - edge_sensor_s3_bucket is match('^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$')
+      - edge_sensor_s3_prefix is match('^([A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*)?$')
+      - edge_sensor_s3_access_key is defined and edge_sensor_s3_access_key | length > 0
+      - edge_sensor_s3_secret_key is defined and edge_sensor_s3_secret_key | length > 0
+      - edge_sensor_s3_access_key is not search('\s') and edge_sensor_s3_secret_key is not search('\s')
+    fail_msg: >-
+      s3 mode needs edge_sensor_s3_endpoint (https://...), edge_sensor_s3_bucket, an optional
+      edge_sensor_s3_region and edge_sensor_s3_prefix, and the edge's own bucket keys
+      edge_sensor_s3_access_key and edge_sensor_s3_secret_key in an ansible-vault file.
+    quiet: true
+  no_log: true
+  when: edge_sensor_mode == 's3'
+
+- name: Tunnel settings (wireguard)
+  ansible.builtin.assert:
+    that:
+      - edge_sensor_wg_interface is match('^[a-z][a-z0-9-]{1,14}$')
+      - edge_sensor_wg_port | int > 0 and edge_sensor_wg_port | int < 65536
+      - edge_sensor_wg_address is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$')
+      - edge_sensor_wg_relay_address is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$')
+      - edge_sensor_wg_address != edge_sensor_wg_relay_address
+      - edge_sensor_wg_address is match('^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)')
+      - edge_sensor_wg_relay_address is match('^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)')
+      - (edge_sensor_wg_relay_public_key | length == 0) or (edge_sensor_wg_relay_public_key is match('^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'))
+      - edge_sensor_wg_allow_from | reject('match', '^([0-9]{1,3}\.){3}[0-9]{1,3}/([89]|[12][0-9]|3[0-2])$') | list | length == 0
+    fail_msg: >-
+      wireguard mode: edge_sensor_wg_interface is a short interface name, the two tunnel addresses are
+      different private IPv4 addresses, edge_sensor_wg_relay_public_key is a WireGuard public key (or empty
+      on the first run), and edge_sensor_wg_allow_from lists IPv4 CIDRs (/8 or narrower).
+    quiet: true
+  when: edge_sensor_mode == 'wireguard'
+
+- name: Outbox settings (wireguard, public)
+  ansible.builtin.assert:
+    that:
+      - edge_sensor_outbox_client_pins | reject('match', '^sha256:[0-9a-f]{64}$') | list | length == 0
+      - edge_sensor_outbox_port | int > 1023 and edge_sensor_outbox_port | int < 65536
+    fail_msg: >-
+      edge_sensor_outbox_client_pins lists the relay's outbox key pins (sha256:<64 hex>, printed by
+      playbooks/72-edge-relay.yml); edge_sensor_outbox_port is an unprivileged port.
+    quiet: true
+  when: edge_sensor_uses_outbox | bool
+
+- name: Allow-list of the public outbox
+  ansible.builtin.assert:
+    that:
+      - edge_sensor_outbox_allow_from | length > 0
+      - edge_sensor_outbox_allow_from | reject('match', '^([0-9]{1,3}\.){3}[0-9]{1,3}/([89]|[12][0-9]|3[0-2])$') | list | length == 0
+    fail_msg: >-
+      public mode opens TCP 443 on this host, so it needs edge_outbox_allow_from: the IPv4 ranges
+      (CIDR, /8 or narrower) your relay host connects from. Nothing else may connect. Refusing to open
+      the port without it.
+    quiet: true
+  when: edge_sensor_mode == 'public'
+
+- name: Firewall settings
+  ansible.builtin.assert:
+    that:
+      - edge_sensor_admin_cidrs | length > 0
+      - edge_sensor_admin_cidrs | reject('match', '^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$') | list | length == 0
+      - "'0.0.0.0/0' not in edge_sensor_admin_cidrs"
+      - edge_sensor_ssh_port | int > 0 and edge_sensor_ssh_port | int < 65536
+    fail_msg: >-
+      edge_sensor_admin_cidrs (default: admin_cidrs) must be a non-empty list of IPv4 CIDRs, not 0.0.0.0/0:
+      SSH is allowed only from there.
+    quiet: true
+  when: edge_sensor_firewall | bool

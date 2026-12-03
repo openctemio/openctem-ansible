@@ -1,0 +1,80 @@
+---
+# Settings checks of the relay side (tests/edge-sensor.sh). Every value that
+# reaches the mailbox file or the WireGuard config is checked first.
+- name: Mode, mailbox name, folder, user
+  ansible.builtin.assert:
+    that:
+      - edge_relay_mode in ['s3', 'wireguard', 'public', 'dir']
+      - edge_relay_mailbox_name is match('^[a-z0-9_-]{1,64}$')
+      - edge_relay_dir is match('^/[A-Za-z0-9._/-]+$') and '..' not in edge_relay_dir
+      - edge_relay_uid | int > 0 and edge_relay_gid | int > 0
+      - edge_relay_sensor_container is match('^([A-Za-z0-9][A-Za-z0-9_.-]*)?$')
+    fail_msg: >-
+      edge_relay_mode is s3, wireguard, public or dir; edge_relay_mailbox_name is the name the console uses
+      (lower-case letters, digits, - and _); edge_relay_dir is an absolute path; the sensor's user is numeric and not root.
+    quiet: true
+
+- name: Sensor release (the outbox key is made with the sensor image)
+  ansible.builtin.assert:
+    that:
+      - edge_relay_version is match('^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$')
+      - edge_relay_version in openctem_sensor_releases
+      - (openctem_sensor_releases[edge_relay_version].sensor | default('')) is match('^[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$')
+    fail_msg: >-
+      Set edge_relay_version (or edge_sensor_version), a key of openctem_sensor_releases in versions.yml with the
+      sensor image pinned by digest. The entry is added after the sensor release that ships edge mode.
+    quiet: true
+  when: edge_relay_uses_outbox | bool
+
+- name: Bucket settings (s3)
+  ansible.builtin.assert:
+    that:
+      - edge_relay_s3_endpoint is match('^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$')
+      - edge_relay_s3_region is match('^[A-Za-z0-9-]{0,64}$')
+      - edge_relay_s3_bucket is match('^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$')
+      - edge_relay_s3_prefix is match('^([A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*)?$')
+      - edge_relay_s3_access_key is defined and edge_relay_s3_access_key | length > 0
+      - edge_relay_s3_secret_key is defined and edge_relay_s3_secret_key | length > 0
+      - edge_relay_s3_access_key is not search('\s') and edge_relay_s3_secret_key is not search('\s')
+    fail_msg: >-
+      s3 mode needs the edge's bucket settings (edge_relay_s3_endpoint https://..., edge_relay_s3_bucket, region,
+      prefix) and the relay's OWN bucket keys edge_relay_s3_access_key and edge_relay_s3_secret_key in an
+      ansible-vault file.
+    quiet: true
+  no_log: true
+  when: edge_relay_mode == 's3'
+
+- name: Folder (dir)
+  ansible.builtin.assert:
+    that: edge_relay_dir_path is match('^/[A-Za-z0-9._/-]+$') and '..' not in edge_relay_dir_path
+    fail_msg: dir mode needs edge_relay_dir_path, the carried folder as the relay sensor sees it.
+    quiet: true
+  when: edge_relay_mode == 'dir'
+
+- name: Outbox settings (wireguard, public)
+  ansible.builtin.assert:
+    that:
+      - (edge_relay_outbox_server_cert | length == 0) or (edge_relay_outbox_server_cert is match('^[A-Za-z0-9+/]{64,}={0,2}$'))
+      - edge_relay_outbox_port | int > 1023 and edge_relay_outbox_port | int < 65536
+      - edge_relay_mode != 'public' or edge_relay_outbox_host is match('^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$')
+    fail_msg: >-
+      edge_relay_outbox_server_cert is the certificate the edge play printed (one base64 line, or empty on the first
+      run); public mode also needs edge_relay_outbox_host, the edge host's public address or name.
+    quiet: true
+  when: edge_relay_uses_outbox | bool
+
+- name: Tunnel settings (wireguard)
+  ansible.builtin.assert:
+    that:
+      - edge_relay_wg_interface is match('^[a-z][a-z0-9-]{1,14}$')
+      - edge_relay_wg_address is match('^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$')
+      - edge_relay_wg_edge_address is match('^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$')
+      - edge_relay_wg_address != edge_relay_wg_edge_address
+      - (edge_relay_wg_edge_public_key | length == 0) or (edge_relay_wg_edge_public_key is match('^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'))
+      - (edge_relay_wg_endpoint | length == 0) or (edge_relay_wg_endpoint is match('^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?:[0-9]{1,5}$'))
+      - edge_relay_wg_keepalive | int >= 0 and edge_relay_wg_keepalive | int < 3600
+    fail_msg: >-
+      wireguard mode: two different private tunnel addresses (the same as on the edge host), the edge host's
+      WireGuard public key and its address:port (edge_relay_wg_endpoint), both empty on the first run.
+    quiet: true
+  when: edge_relay_mode == 'wireguard'

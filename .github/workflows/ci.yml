@@ -41,7 +41,7 @@ jobs:
         run: ansible-lint
       - name: Syntax check, every playbook
         run: |
-          for p in site.yml playbooks/*.yml tests/render.yml; do
+          for p in site.yml playbooks/*.yml tests/render.yml tests/edge-render.yml tests/edge-checks.yml; do
             ansible-playbook -i inventories/example/hosts.ini --syntax-check "$p"
           done
       - name: Release vendoring reads the backend directory of the tag (api/ to v0.20.x, server/ after)
@@ -62,6 +62,12 @@ jobs:
         run: tests/signer.sh "$RUNNER_TEMP/signer"
       - name: Mail relay (off by default, never an open relay, platform wiring, validation)
         run: tests/mail-relay.sh "$RUNNER_TEMP/mail-relay"
+      - name: Edge sensor and relay (rendering per mode, firewall rules checked by nft, validation)
+        run: |
+          sudo apt-get install -y -qq nftables > /dev/null
+          tests/edge-sensor.sh "$RUNNER_TEMP/edge"
+          for m in s3 wireguard public dir; do sudo nft -c -f "$RUNNER_TEMP/edge/$m/firewall.nft"; done
+          for m in s3 wireguard public dir deny; do docker compose -p ci-edge -f "$RUNNER_TEMP/edge/$m/compose.edge.yml" config --quiet; done
       - name: Tunnel connector is recreated when its route file changes (stub docker)
         run: |
           sudo apt-get install -y -qq fakeroot > /dev/null

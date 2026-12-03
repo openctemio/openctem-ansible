@@ -1,0 +1,59 @@
+#!/usr/sbin/nft -f
+# {{ ansible_managed }}
+# Inbound firewall of the edge host (roles/edge_sensor), mode {{ edge_sensor_mode }}.
+# Replaces only its own table; Docker's rules and other tables stay.
+# Open: SSH from the admin ranges{% if edge_sensor_mode == 'wireguard' %}, UDP {{ edge_sensor_wg_port }} (WireGuard){% elif edge_sensor_mode == 'public' %}, TCP 443 from edge_outbox_allow_from only{% endif %}. Nothing else.
+table inet openctem_edge
+delete table inet openctem_edge
+
+table inet openctem_edge {
+	set admin_v4 {
+		type ipv4_addr
+		flags interval
+		elements = { {{ edge_sensor_admin_cidrs | join(', ') }} }
+	}
+{% if edge_sensor_mode == 'wireguard' and edge_sensor_wg_allow_from | length > 0 %}
+	set wg_from_v4 {
+		type ipv4_addr
+		flags interval
+		elements = { {{ edge_sensor_wg_allow_from | join(', ') }} }
+	}
+{% endif %}
+{% if edge_sensor_mode == 'public' %}
+	set outbox_from_v4 {
+		type ipv4_addr
+		flags interval
+		elements = { {{ edge_sensor_outbox_allow_from | join(', ') }} }
+	}
+{% endif %}
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept
+		ct state invalid drop
+		ct state established,related accept
+		# Errors and path MTU, address leases and IPv6 neighbour discovery; no ping.
+		ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
+		ip6 nexthdr ipv6-icmp icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+		udp sport 67 udp dport 68 accept
+		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+		ip saddr @admin_v4 tcp dport {{ edge_sensor_ssh_port }} accept
+{% if edge_sensor_mode == 'wireguard' %}
+		# WireGuard answers nothing to a packet without a valid key.
+		{% if edge_sensor_wg_allow_from | length > 0 %}ip saddr @wg_from_v4 {% endif %}udp dport {{ edge_sensor_wg_port }} accept
+		# The outbox, from the relay's tunnel address only.
+		iifname "{{ edge_sensor_wg_interface }}" ip saddr {{ edge_sensor_wg_relay_address }} ip daddr {{ edge_sensor_wg_address }} tcp dport {{ edge_sensor_outbox_port }} accept
+{% elif edge_sensor_mode == 'public' %}
+		# The outbox (TCP 443, redirected to {{ edge_sensor_outbox_port }}), from the allow-list only.
+		ip saddr @outbox_from_v4 tcp dport {{ edge_sensor_outbox_port }} accept
+{% endif %}
+	}
+{% if edge_sensor_mode == 'public' %}
+
+	# The outbox runs unprivileged on {{ edge_sensor_outbox_port }}; port 443 reaches it here.
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip saddr @outbox_from_v4 tcp dport 443 redirect to :{{ edge_sensor_outbox_port }}
+	}
+{% endif %}
+}

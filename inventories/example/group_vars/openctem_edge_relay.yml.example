@@ -1,0 +1,35 @@
+---
+# Relay host inside your network (docs/EDGE-SENSOR.md): it already runs a
+# sensor of your tenant; this play writes that sensor's mailbox file. Copy to
+# group_vars/openctem_edge_relay.yml in YOUR inventory directory.
+
+# The same mode as the edge host.
+edge_relay_mode: s3
+edge_relay_version: vX.Y.Z
+# The name you give the mailbox in the console (Add an edge sensor).
+edge_relay_mailbox_name: edge
+# The relay sensor's container: checked for the mailbox file, and restarted
+# after a change when edge_relay_restart_sensor is true.
+# edge_relay_sensor_container: openctem-sensor
+# edge_relay_restart_sensor: true
+
+# --- s3: the same bucket and prefix as the edge ---
+edge_relay_s3_endpoint: https://s3.example.com
+edge_relay_s3_region: region-1
+edge_relay_s3_bucket: openctem-edge
+edge_relay_s3_prefix: site1
+# vault.yml: the RELAY's own keys (read results, put scope, list the prefix):
+#   edge_relay_s3_access_key: ...
+#   edge_relay_s3_secret_key: ...
+
+# --- wireguard: from the edge play's output ---
+# edge_relay_wg_edge_public_key: <WireGuard public key of the edge host>
+# edge_relay_wg_endpoint: 198.51.100.20:51820
+# edge_relay_outbox_server_cert: <certificate the edge play printed>
+
+# --- public ---
+# edge_relay_outbox_host: 198.51.100.20
+# edge_relay_outbox_server_cert: <certificate the edge play printed>
+
+# --- dir: the carried folder as the relay sensor sees it ---
+# edge_relay_dir_path: /srv/openctem-edge-carry

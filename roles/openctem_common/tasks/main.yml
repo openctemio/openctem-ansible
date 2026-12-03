@@ -17,4 +17,7 @@
       Set openctem_app_host (a DNS name) and openctem_version in your inventory
       (inventories/example/group_vars/all.yml.example); openctem_ingress is cloudflared or loopback;
       openctem_project must be a plain name and not one of {{ openctem_protected_projects }}.
+  # The edge plays (playbooks/70-edge-sensor.yml, 72-edge-relay.yml) run on hosts
+  # without the platform and turn this check off.
+  when: openctem_common_require_site | default(true) | bool
   tags: [always]

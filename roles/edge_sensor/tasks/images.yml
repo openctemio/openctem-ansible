@@ -1,0 +1,40 @@
+---
+# Keyless cosign check of every image this host runs (edge_sensor_images),
+# against the sensor release workflow's identity at this exact tag, BEFORE it
+# is pulled. cosign runs from its own image, pinned by digest, unprivileged.
+# Also used by roles/edge_relay (tasks_from: images).
+- name: Verify the sensor image signatures
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --read-only
+      - --cap-drop=ALL
+      - --security-opt=no-new-privileges:true
+      - --tmpfs=/tmp:size=64m
+      - --env=HOME=/tmp
+      - "{{ openctem_cosign_ref }}"
+      - verify
+      - "{{ item.value }}"
+      - --certificate-identity
+      - "{{ edge_sensor_cosign_identity }}"
+      - --certificate-oidc-issuer
+      - "{{ edge_sensor_cosign_issuer }}"
+      - --output
+      - text
+  loop: "{{ edge_sensor_images | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  changed_when: false
+  check_mode: false
+
+- name: Pull the verified images (by digest)
+  ansible.builtin.command:
+    argv: [docker, pull, --quiet, "{{ item.value }}"]
+  loop: "{{ edge_sensor_images | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: edge_sensor_pull
+  changed_when: false
+  when: not ansible_check_mode

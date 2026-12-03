@@ -1,0 +1,26 @@
+---
+# Edge sensor on an internet host OUTSIDE your network (docs/EDGE-SENSOR.md):
+# it checks only the public scope the platform signed and hands sealed results
+# to a mailbox (a bucket, an outbox inside WireGuard, a public outbox or a
+# carried folder). Inventory group: openctem_edge.
+# Opt-in: -e apply_edge_sensor=true (or set it in the edge host's vars).
+# Docker: add -e apply_docker=true to install Docker Engine with the kit's role.
+#   ansible-playbook -i <inventory> playbooks/70-edge-sensor.yml -e apply_edge_sensor=true -e edge_pair_code=XXXX-XXXX-XXXX-XXXX
+- name: Edge sensor
+  hosts: openctem_edge
+  become: true
+  gather_facts: true
+  tags: [edge_sensor]
+  vars:
+    # No platform on this host: the platform's site settings are not needed.
+    openctem_common_require_site: false
+  pre_tasks:
+    - name: Skip unless apply_edge_sensor is true
+      ansible.builtin.meta: end_play
+      when: not (apply_edge_sensor | default(false) | bool)
+    - name: Check the target OS
+      ansible.builtin.import_tasks: tasks/assert-os.yml
+  roles:
+    - role: docker
+      when: apply_docker | default(false) | bool
+    - role: edge_sensor
