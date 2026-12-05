@@ -74,3 +74,60 @@ grep -q 'failed=0' /e2e/run4.log || { tail -n 60 /e2e/run4.log; exit 1; }
 grep -q "^# OpenCTEM $from\." "$root/compose.yml" || { echo "rollback did not restore the previous compose file"; exit 1; }
 [ "$(cat "$root/state/deployed-version")" = "$from" ] || { echo "deployed-version not $from after rollback"; exit 1; }
 grep -E 'Rolled back' /e2e/run4.log | head -1
+
+# ---- edge sensor (playbooks/70-edge-sensor.yml) with the REAL signed images ----
+# The newest sensor release in versions.yml (openctem_sensor_releases): cosign
+# verifies the sensor (and outbox) image against the sensor release workflow's
+# identity at that tag, the images are pulled by digest, the seccomp profile is
+# taken from the image, and compose starts what can start without a relay: in
+# `public` mode the outbox. The edge itself stays down until paired (no code
+# is given here). The folders are under /e2e, which the target and the DinD daemon share (bind mounts resolve in the daemon). The firewall is off: the target container has no CAP_NET_ADMIN
+# (the rules are checked by tests/edge-sensor.sh with nft -c). The outbox uses 18443:
+# it shares the daemon host with the stack deployed above, which holds 8443.
+edge_rel="$(awk '/^openctem_sensor_releases:/{f=1;next} f&&/^[^ #]/{f=0} f&&/^  v[0-9]/{gsub(/[: ]/,"");print}' /kit/versions.yml | sort -V | tail -n 1)"
+if [ -z "$edge_rel" ]; then echo "== edge sensor: no openctem_sensor_releases entry, skipped"; exit 0; fi
+echo "== edge sensor $edge_rel: dir mode, then public mode (outbox)"
+cat > /e2e/inv/hosts-edge.ini <<INV
+[openctem_edge]
+target ansible_connection=community.docker.docker_api ansible_host=e2e-target ansible_python_interpreter=/usr/bin/python3.14 ansible_become_exe=/usr/bin/sudo.ws
+INV
+cat > /e2e/inv/edge-vars.yml <<VARS
+apply_edge_sensor: true
+edge_sensor_version: $edge_rel
+edge_sensor_firewall: false
+edge_sensor_root: /e2e/edge
+edge_sensor_data_root: /e2e/edge-data
+edge_sensor_outbox_port: 18443
+edge_outbox_allow_from: ["203.0.113.0/28"]
+edge_sensor_outbox_client_pins: ["sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"]
+VARS
+edge_play() { controller "ansible-playbook -i /e2e/inv/hosts-edge.ini playbooks/70-edge-sensor.yml -e @/e2e/inv/edge-vars.yml $1"; }
+
+edge_play "-e edge_sensor_mode=dir" > /e2e/edge1.log || true
+grep -q 'failed=0' /e2e/edge1.log || { tail -n 60 /e2e/edge1.log; exit 1; }
+grep -E 'PLAY RECAP' -A1 /e2e/edge1.log | tail -1
+echo "  signed images verified and pulled; compose file rendered"
+edge_play "-e edge_sensor_mode=dir" > /e2e/edge2.log || true
+grep -q 'failed=0' /e2e/edge2.log || { tail -n 60 /e2e/edge2.log; exit 1; }
+if ! grep -E 'PLAY RECAP' -A1 /e2e/edge2.log | tail -1 | grep -q 'changed=0'; then
+	grep -E 'PLAY RECAP' -A1 /e2e/edge2.log | tail -1
+	echo "an unchanged edge redeploy changed something"; exit 1
+fi
+echo "  second run: changed=0"
+docker exec e2e-target bash -c "docker compose -p openctem-edge -f /e2e/edge/compose.yml config -q"
+# Unpaired: the edge is not running, the status says so.
+[ -z "$(docker exec e2e-target docker ps -q --filter label=com.docker.compose.project=openctem-edge)" ] || { echo "the edge ran without pairing"; exit 1; }
+docker exec e2e-target bash -c "docker compose -p openctem-edge -f /e2e/edge/compose.yml run --rm --no-deps -T edge edge status" | tee /e2e/edge-status.txt
+grep -q 'Paired: no' /e2e/edge-status.txt || { echo "edge status does not say unpaired"; exit 1; }
+docker exec e2e-target bash -c "stat -c '%a %u:%g %n' /e2e/edge-data/dir /e2e/edge"
+
+edge_play "-e edge_sensor_mode=public" > /e2e/edge3.log || true
+grep -q 'failed=0' /e2e/edge3.log || {
+	tail -n 60 /e2e/edge3.log
+	docker exec e2e-target bash -c "docker ps -a --filter label=com.docker.compose.project=openctem-edge; docker logs --tail 30 openctem-edge-outbox-1 2>&1"
+	exit 1
+}
+grep -E 'PLAY RECAP' -A1 /e2e/edge3.log | tail -1
+outbox_state="$(docker exec e2e-target docker ps --filter label=com.docker.compose.project=openctem-edge --filter label=com.docker.compose.service=outbox --format '{{.Status}}')"
+case "$outbox_state" in Up*) echo "  outbox running: $outbox_state" ;; *) echo "outbox not running: '$outbox_state'"; exit 1 ;; esac
+echo "== edge sensor passed"

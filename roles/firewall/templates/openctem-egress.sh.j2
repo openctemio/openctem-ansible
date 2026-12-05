@@ -3,7 +3,7 @@
 # Outbound policy of the OpenCTEM stack's containers (docs/FIREWALL.md).
 #
 # Containers on the stack's outbound networks (the API's, the tunnel
-# connector's) may reach the internet and nothing private: not the operator's
+# connector's, the mail and feed relays') may reach the internet and nothing private: not the operator's
 # LAN (RFC 1918), shared address space (CGNAT), link-local and cloud metadata
 # (169.254/16), loopback, nor this host's own addresses. Allowed on top: the
 # operator's approved destinations and the host's DNS resolvers.
@@ -21,7 +21,10 @@ set -euo pipefail
 FWD=OPENCTEM-EGRESS
 INP=OPENCTEM-EGRESS-IN
 # Source networks: outbound-only networks of the stack.
-SOURCES=({{ ([openctem_net_egress_api ~ '.0/24'] + ([cloudflared_net_egress ~ '.0/24'] if openctem_ingress == 'cloudflared' else []) + ([openctem_net_tunnel ~ '.0/24'] if openctem_ingress == 'loopback' else []) + ([openctem_net_mail_egress ~ '.0/24'] if openctem_mail_relay | bool else [])) | join(' ') }})
+SOURCES=({{ ([openctem_net_egress_api ~ '.0/24'] + ([cloudflared_net_egress ~ '.0/24'] if openctem_ingress == 'cloudflared' else []) + ([openctem_net_tunnel ~ '.0/24'] if openctem_ingress == 'loopback' else []) + ([openctem_net_mail_egress ~ '.0/24'] if openctem_mail_relay | bool else []) + ([openctem_net_relay_egress ~ '.0/24'] if openctem_feed_relay_sensor | default(false) | bool else [])) | join(' ') }})
+# The feed relay sensor's network: after the rules above, only HTTPS (tcp/443)
+# to public addresses; every other port is dropped (it needs nothing else).
+HTTPS_ONLY=({{ (openctem_net_relay_egress ~ '.0/24') if openctem_feed_relay_sensor | default(false) | bool else '' }})
 # Operator-approved destinations: cidr|proto|port (port may be empty = any).
 ALLOW=({% for a in openctem_egress_allow %}'{{ a.cidr }}|{{ a.proto | default('tcp') }}|{{ a.port | default('') }}' {% endfor %})
 DNS_FROM_HOST={{ 'yes' if openctem_egress_allow_host_dns | bool else 'no' }}
@@ -73,6 +76,14 @@ restore_text() {
 			for b in "${BLOCK[@]}"; do echo "-A $FWD -s $src -d $b -j LOG --log-prefix \"OPENCTEM-EGRESS-DROP: \" --log-level 4 -m limit --limit $LOG_LIMIT"; done
 		fi
 		for b in "${BLOCK[@]}"; do echo "-A $FWD -s $src -d $b -j DROP"; done
+	done
+	for src in "${HTTPS_ONLY[@]}"; do
+		[ -n "$src" ] || continue
+		echo "-A $FWD -s $src -p tcp --dport 443 -j RETURN"
+		if [ "$LOG_DROPS" = yes ]; then
+			echo "-A $FWD -s $src -j LOG --log-prefix \"OPENCTEM-EGRESS-DROP: \" --log-level 4 -m limit --limit $LOG_LIMIT"
+		fi
+		echo "-A $FWD -s $src -j DROP"
 	done
 	allow_rules "$INP"
 	for src in "${SOURCES[@]}"; do

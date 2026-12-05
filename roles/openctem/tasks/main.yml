@@ -70,6 +70,7 @@
     - { src: openctem-secrets.sh.j2, dest: openctem-secrets }
     - { src: openctem-verify.sh.j2, dest: openctem-verify }
     - { src: openctem-bootstrap-admin.sh.j2, dest: openctem-bootstrap-admin }
+    - { src: openctem-relay-command.sh.j2, dest: openctem-relay-command }
 
 - name: Generate secrets on the server (values never leave it)
   ansible.builtin.command: /usr/local/sbin/openctem-secrets
@@ -112,6 +113,10 @@
 - name: Verify image signatures
   ansible.builtin.import_tasks: signatures.yml
   when: openctem_verify_signatures | bool
+
+- name: Feed relay sensor files and token
+  ansible.builtin.import_tasks: relay_sensor.yml
+  when: openctem_feed_relay_sensor | bool
 
 - name: Deployed version before this run
   ansible.builtin.slurp:

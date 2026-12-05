@@ -28,10 +28,36 @@
 #                          The roles then render a `console` service and the gateway's console site
 #                          (openctem_admin_site). Set by scripts/vendor-release.sh; v0.10.1 is the
 #                          first release with published images that has it (v0.10.0 was never published).
+#   relay_tokens: true     the release's bootstrap-admin records relay tokens (a relay sensor is designated
+#                          when it enrolls, on every installation) and prints the relay command for another
+#                          host (-print-run-command). openctem_feed_relay_sensor and openctem-relay-command need it.
 #   feed_proxy: true       the API knows OPENCTEM_HTTPSEC_FEED_PROXY / _FEED_NO_PROXY (openctem_feed_proxy,
 #                          openctem_feed_no_proxy, <secrets>/feed_proxy_url); older APIs refuse to start
 #                          with them, so the preflight refuses the settings for a release without it.
 openctem_releases:
+  v0.30.1:
+    admin_plane: true
+    console_db_role: true
+    console_service: true
+    relay_tokens: true
+    admin_audit_sink_removed: true
+    feed_proxy: true
+    api: ghcr.io/openctemio/openctem-server@sha256:34dc29bea012ebdbf572a978b2102885eb126a0de0365fc31fac01fb236165a2
+    web: ghcr.io/openctemio/openctem-web@sha256:62fff7487a56a92d77842541da8a43e8c53b3af15844a51f302f86cd94a5cb83
+    gateway: ghcr.io/openctemio/openctem-gateway@sha256:4961a26fc14542dc0db6c5fa3cbb8e1b81e7ee4aec113f4f1326a8e363067a51
+    migrations: ghcr.io/openctemio/migrations@sha256:4fa39f8282e9fb0ea34559dddf99052f4e7a1fbeb7ee4cc9303f0d959d885ae3
+    console: ghcr.io/openctemio/openctem-console@sha256:72c5b07ff67bb4887297b60266b3f34dbffeed745f14b19e799487041b862818
+  v0.30.0:
+    admin_plane: true
+    console_db_role: true
+    console_service: true
+    admin_audit_sink_removed: true
+    feed_proxy: true
+    api: ghcr.io/openctemio/openctem-server@sha256:499b1553a99ffb236e01b43e2dc4a59a6768f7fa95bcdd5b10ac9b87dfa983f2
+    web: ghcr.io/openctemio/openctem-web@sha256:9fe514fc1d8483a443f6b24eb9197165ce67e06261547587cdbf018196ba5608
+    gateway: ghcr.io/openctemio/openctem-gateway@sha256:f25a616c4b3253018b09ef73181312adb44df12dd407d07adaa31c336db2f3f9
+    migrations: ghcr.io/openctemio/migrations@sha256:9b5941767741180eb9f5a32dbc281fbcbec75075d0a13b940b2791b8ef33e085
+    console: ghcr.io/openctemio/openctem-console@sha256:553946e5d278de92349d623012dc742bdf772f3571a1307e6b2d640a766d291c
   v0.29.0:
     admin_plane: true
     console_db_role: true
@@ -366,11 +392,21 @@ openctem_releases:
 # signature (identity: openctemio/sensor docker-publish.yml at that tag) before
 # they are pulled. The edge roles refuse to run without an entry here.
 #
-# Set after the sensor release that ships edge mode:
+# One entry per sensor release that ships edge mode:
 #   vX.Y.Z:
 #     sensor: ghcr.io/openctemio/sensor@sha256:<64 hex>
 #     outbox: ghcr.io/openctemio/sensor@sha256:<64 hex>
-openctem_sensor_releases: {}
+openctem_sensor_releases:
+  v0.43.0:
+    sensor: ghcr.io/openctemio/sensor@sha256:1eeeb060673f0989413dde1b534890f9f989331af916676bc7e6504251e027b9
+    outbox: ghcr.io/openctemio/sensor@sha256:5bb52054f529d195be19d890caef6437caeb0135897f165c263a825c7ca533e5
+
+# --- Feed relay sensor (openctem_feed_relay_sensor) --------------------------------
+# The sensor's relay profile image (binary only, no tool), by digest. Checked
+# against the sensor release workflow's keyless signature at this tag before it
+# is pulled. Bump with the sensor release (docs/FEED-RELAY.md, "Upgrade").
+openctem_sensor_relay_version: v0.42.1
+openctem_sensor_relay_image: ghcr.io/openctemio/sensor:v0.42.1-relay@sha256:c993b26a4c5d3f6dca24232c422eae7436b07a7e1bf6ada6e7c7d6eac63b09e3
 
 # cosign runs from its own image, pinned by digest.
 openctem_cosign_image: ghcr.io/sigstore/cosign/cosign:v3.1.3@sha256:9e5c2f2edc34351160407ca3416c61855bdf9403c3c5936e0f0be7fc261611b8

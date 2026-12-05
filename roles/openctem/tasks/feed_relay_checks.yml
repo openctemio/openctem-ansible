@@ -1,0 +1,31 @@
+---
+# Feed relay sensor settings (defaults/main.yml, "Feed relay sensor";
+# docs/FEED-RELAY.md). Nothing is checked while it is off.
+- name: The feed relay sensor runs only with the job signer, on a release with relay tokens
+  ansible.builtin.assert:
+    that:
+      - (openctem_feed_relay_sensor | string | lower) in ['true', 'false']
+      - >-
+        not (openctem_feed_relay_sensor | bool)
+        or (openctem_job_signer | bool
+            and (openctem_releases[openctem_version].relay_tokens | default(false) | bool))
+    fail_msg: >-
+      openctem_feed_relay_sensor needs openctem_job_signer: true (the relay pins the signer's public key and
+      only signed rounds are relayed) and an OpenCTEM release flagged relay_tokens in versions.yml
+      ({{ openctem_version }} is not): an older bootstrap-admin does not designate the relay on an existing
+      installation.
+
+- name: The feed relay sensor's name, limits and platform URL are well formed
+  ansible.builtin.assert:
+    that:
+      - openctem_feed_relay_sensor_name is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+      - openctem_feed_relay_sensor_mem is match('^[0-9]+[mg]$')
+      - (openctem_feed_relay_sensor_cpus | string) is match('^[0-9]+(\.[0-9]+)?$')
+      - openctem_feed_relay_sensor_api_url is match('^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$')
+      - openctem_net_relay_egress is match('^172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}$')
+      - openctem_sensor_relay_image is match('^ghcr\.io/openctemio/sensor:v[0-9.]+-relay@sha256:[a-f0-9]{64}$')
+    fail_msg: >-
+      openctem_feed_relay_sensor_name: letters, digits, dot, dash, underscore (64 at most); _mem like 256m;
+      _cpus like 0.5; _api_url https://host[:port] with no path (the address sensors reach);
+      openctem_sensor_relay_image the sensor's -relay image pinned by digest.
+  when: openctem_feed_relay_sensor | bool

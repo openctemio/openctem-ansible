@@ -52,6 +52,8 @@ jobs:
         run: tests/console.sh "$RUNNER_TEMP/console"
       - name: Platform feed proxy (rendering, secret file, release flag, validation)
         run: tests/feed-proxy.sh "$RUNNER_TEMP/feed-proxy"
+      - name: Feed relay sensor (rendering, hardening, egress, relay command, release flag, validation)
+        run: tests/feed-relay.sh "$RUNNER_TEMP/feed-relay"
       - name: Private registry mirror (rendering, cosign against the mirror, validation)
         run: tests/registry-mirror.sh "$RUNNER_TEMP/registry-mirror"
       - name: Administrators' audit sink (preflight, off/file/https rendering, backup)

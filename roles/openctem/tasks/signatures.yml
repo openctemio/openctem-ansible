@@ -96,3 +96,21 @@
       check_mode: false
       register: openctem_cosign_custom
       when: openctem_custom_api_image | length > 0
+
+    - name: Verify the feed relay sensor image signature (the sensor's release workflow)
+      ansible.builtin.command:
+        argv: "{{ openctem_cosign_run + openctem_cosign_registry_args + openctem_cosign_verify_relay }}"
+      vars:
+        openctem_cosign_verify_relay:
+          - "{{ openctem_cosign_ref }}"
+          - verify
+          - "{{ openctem_feed_relay_sensor_image }}"
+          - --certificate-identity
+          - "{{ openctem_sensor_cosign_identity }}"
+          - --certificate-oidc-issuer
+          - "{{ openctem_cosign_issuer }}"
+          - --output
+          - text
+      changed_when: false
+      check_mode: false
+      when: openctem_feed_relay_sensor | bool
