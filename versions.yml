@@ -385,6 +385,22 @@ openctem_releases:
     gateway: ghcr.io/openctemio/openctem-gateway@sha256:4bae845ff489ab132a145d8b297dbc1f2b46419b9ffe93f73e8f27e44f6d6ae5
     migrations: ghcr.io/openctemio/migrations@sha256:88979a53c239d9a9148ac2ed8e0ed603dcc0c6b830991afa0acf00bfc6da7231
 
+# --- Sensor releases for the edge roles (roles/edge_sensor, roles/edge_relay) ---------
+# The sensor image (edge mode, and `edge relay-key` on the relay host) and the
+# outbox image (the <version>-outbox tag of the same repository), by digest.
+# Both are checked against the sensor release workflow's keyless cosign
+# signature (identity: openctemio/sensor docker-publish.yml at that tag) before
+# they are pulled. The edge roles refuse to run without an entry here.
+#
+# One entry per sensor release that ships edge mode:
+#   vX.Y.Z:
+#     sensor: ghcr.io/openctemio/sensor@sha256:<64 hex>
+#     outbox: ghcr.io/openctemio/sensor@sha256:<64 hex>
+openctem_sensor_releases:
+  v0.43.0:
+    sensor: ghcr.io/openctemio/sensor@sha256:1eeeb060673f0989413dde1b534890f9f989331af916676bc7e6504251e027b9
+    outbox: ghcr.io/openctemio/sensor@sha256:5bb52054f529d195be19d890caef6437caeb0135897f165c263a825c7ca533e5
+
 # --- Feed relay sensor (openctem_feed_relay_sensor) --------------------------------
 # The sensor's relay profile image (binary only, no tool), by digest. Checked
 # against the sensor release workflow's keyless signature at this tag before it

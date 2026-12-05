@@ -1,0 +1,20 @@
+---
+# Runs only the settings checks of roles/edge_sensor and roles/edge_relay
+# (tests/edge-sensor.sh): -e edge_checks=sensor or -e edge_checks=relay.
+- name: Edge settings checks
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/openctem_common/defaults/main.yml
+    - ../roles/edge_sensor/defaults/main.yml
+    - ../roles/edge_relay/defaults/main.yml
+    - ../versions.yml
+    - edge-vars.yml
+  tasks:
+    - name: Edge sensor checks
+      ansible.builtin.include_tasks: ../roles/edge_sensor/tasks/checks.yml
+      when: edge_checks | default('sensor') == 'sensor'
+    - name: Edge relay checks
+      ansible.builtin.include_tasks: ../roles/edge_relay/tasks/checks.yml
+      when: edge_checks | default('sensor') == 'relay'

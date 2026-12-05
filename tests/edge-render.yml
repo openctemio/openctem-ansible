@@ -1,0 +1,37 @@
+---
+# Renders the edge roles' templates on the CONTROLLER (tests/edge-sensor.sh).
+# Touches no host.
+#   ansible-playbook tests/edge-render.yml -e render_dir=/tmp/edge -e edge_sensor_mode=wireguard -e edge_relay_mode=wireguard
+- name: Render the edge templates locally
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/openctem_common/defaults/main.yml
+    - ../roles/edge_sensor/defaults/main.yml
+    - ../roles/edge_relay/defaults/main.yml
+    - ../versions.yml
+    - edge-vars.yml
+  vars:
+    render_dir: "{{ playbook_dir }}/../reports/edge-render"
+    roles_dir: "{{ playbook_dir }}/../roles"
+  tasks:
+    - name: Output directory
+      ansible.builtin.file:
+        path: "{{ render_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: Render
+      ansible.builtin.template:
+        src: "{{ roles_dir }}/{{ item.role }}/templates/{{ item.src }}"
+        dest: "{{ render_dir }}/{{ item.dest }}"
+        mode: '0644'
+      loop:
+        - { role: edge_sensor, src: compose.edge.yml.j2, dest: compose.edge.yml }
+        - { role: edge_sensor, src: firewall.nft.j2, dest: firewall.nft }
+        - { role: edge_sensor, src: wireguard.conf.j2, dest: edge-wireguard.conf }
+        - { role: edge_sensor, src: mailbox.json.j2, dest: edge-mailbox.json }
+        - { role: edge_sensor, src: openctem-edge-firewall.service.j2, dest: openctem-edge-firewall.service }
+        - { role: edge_relay, src: mailboxes.json.j2, dest: relay-mailboxes.json }
+        - { role: edge_relay, src: wireguard.conf.j2, dest: relay-wireguard.conf }

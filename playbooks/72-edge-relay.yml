@@ -1,0 +1,22 @@
+---
+# Relay side of an edge sensor, on a host INSIDE your network that runs a
+# sensor of your tenant (docs/EDGE-SENSOR.md): the relay sensor's mailbox file
+# and keys, and for wireguard mode a tunnel that dials out to the edge host.
+# Nothing is opened inbound. Inventory group: openctem_edge_relay.
+# Opt-in: -e apply_edge_relay=true (or set it in the relay host's vars).
+#   ansible-playbook -i <inventory> playbooks/72-edge-relay.yml -e apply_edge_relay=true
+- name: Edge relay
+  hosts: openctem_edge_relay
+  become: true
+  gather_facts: true
+  tags: [edge_relay]
+  vars:
+    openctem_common_require_site: false
+  pre_tasks:
+    - name: Skip unless apply_edge_relay is true
+      ansible.builtin.meta: end_play
+      when: not (apply_edge_relay | default(false) | bool)
+    - name: Check the target OS
+      ansible.builtin.import_tasks: tasks/assert-os.yml
+  roles:
+    - role: edge_relay

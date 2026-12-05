@@ -1,0 +1,93 @@
+---
+# Mailbox settings and folders. Every folder a container mounts belongs to the
+# sensor's numeric user and is 0700; key files are 0600. The edge's own keys
+# are made by the edge itself on its state volume.
+
+# --- s3: the bucket settings and the edge's own bucket keys ------------------------
+- name: Bucket settings folder
+  ansible.builtin.file:
+    path: "{{ edge_sensor_root }}/mailbox"
+    state: directory
+    owner: "{{ edge_sensor_uid }}"
+    group: "{{ edge_sensor_gid }}"
+    mode: '0700'
+  when: edge_sensor_mode == 's3'
+
+- name: Bucket settings file
+  ansible.builtin.template:
+    src: mailbox.json.j2
+    dest: "{{ edge_sensor_root }}/mailbox/mailbox.json"
+    owner: "{{ edge_sensor_uid }}"
+    group: "{{ edge_sensor_gid }}"
+    mode: '0600'
+  register: edge_sensor_mailbox_file
+  when: edge_sensor_mode == 's3'
+
+- name: Bucket keys of the edge (from the vault, never logged)
+  ansible.builtin.copy:
+    dest: "{{ edge_sensor_root }}/mailbox/{{ item.name }}"
+    content: "{{ item.value }}\n"
+    owner: "{{ edge_sensor_uid }}"
+    group: "{{ edge_sensor_gid }}"
+    mode: '0600'
+  loop:
+    - { name: access_key, value: "{{ edge_sensor_s3_access_key }}" }
+    - { name: secret_key, value: "{{ edge_sensor_s3_secret_key }}" }
+  loop_control:
+    label: "{{ item.name }}"
+  register: edge_sensor_mailbox_keys
+  no_log: true
+  when: edge_sensor_mode == 's3'
+
+# --- dir: the folder carried across ----------------------------------------------
+- name: Data folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ edge_sensor_uid }}"
+    group: "{{ edge_sensor_gid }}"
+    mode: '0700'
+  loop: >-
+    {{ [edge_sensor_data_root]
+    + ([edge_sensor_data_root ~ '/dir'] if edge_sensor_mode == 'dir' else [])
+    + ([edge_sensor_data_root ~ '/outbox', edge_sensor_data_root ~ '/inbox', edge_sensor_root ~ '/outbox-tls']
+       if edge_sensor_uses_outbox | bool else []) }}
+  when: edge_sensor_mode != 's3'
+
+# --- outbox: its own TLS key, in a folder the edge never mounts ----------------------
+- name: The outbox's TLS key (made once) and the certificate the relay pins
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --network=none
+      - --read-only
+      - --cap-drop=ALL
+      - --security-opt=no-new-privileges:true
+      - "--user={{ edge_sensor_uid }}:{{ edge_sensor_gid }}"
+      - "--volume={{ edge_sensor_root }}/outbox-tls:/etc/openctem-outbox"
+      - "{{ edge_sensor_outbox_ref }}"
+      - init
+      - --tls-key-file=/etc/openctem-outbox/tls.key
+  register: edge_sensor_outbox_init
+  changed_when: false
+  check_mode: false
+  when: edge_sensor_uses_outbox | bool and not ansible_check_mode
+
+- name: The outbox certificate
+  ansible.builtin.set_fact:
+    edge_sensor_outbox_cert: "{{ edge_sensor_outbox_init.stdout | regex_search('(?m)^[A-Za-z0-9+/]{64,}={0,2}$') | default('', true) }}"
+  when: edge_sensor_uses_outbox | bool and not ansible_check_mode
+
+- name: The outbox printed its certificate
+  ansible.builtin.assert:
+    that: edge_sensor_outbox_cert | length > 0
+    fail_msg: "openctem-outbox init printed no certificate: {{ edge_sensor_outbox_init.stdout }} {{ edge_sensor_outbox_init.stderr }}"
+    quiet: true
+  when: edge_sensor_uses_outbox | bool and not ansible_check_mode
+
+- name: Did the mailbox change
+  ansible.builtin.set_fact:
+    edge_sensor_mailbox_changed: >-
+      {{ (edge_sensor_mailbox_file.changed | default(false)) or (edge_sensor_mailbox_keys.changed | default(false)) }}

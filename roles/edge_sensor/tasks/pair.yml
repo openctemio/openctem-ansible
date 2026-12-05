@@ -1,0 +1,45 @@
+---
+# Pairing: one code from the console, one approval there. The code goes to a
+# one-shot `edge pair` container through the environment only (not argv, not a
+# file, not the log); it expires after 30 minutes and works once.
+- name: Is the edge paired
+  ansible.builtin.command:
+    argv: "{{ edge_sensor_compose_argv + ['run', '--rm', '--no-deps', '-T', 'edge', 'edge', 'status'] }}"
+  register: edge_sensor_status
+  changed_when: false
+  failed_when: edge_sensor_status.rc != 0
+
+- name: Pair with the console's code (waits for the relay to put the offer in the mailbox)
+  ansible.builtin.command:
+    argv: "{{ edge_sensor_compose_argv + ['run', '--rm', '--no-deps', '-T', '-e', 'SENSOR_EDGE_PAIR_CODE', 'edge', 'edge', 'pair'] }}"
+  environment:
+    SENSOR_EDGE_PAIR_CODE: "{{ edge_pair_code }}"
+  register: edge_sensor_pair
+  until: edge_sensor_pair.rc == 0 or 'already paired' in edge_sensor_pair.stderr
+  retries: "{{ edge_sensor_pair_retries }}"
+  delay: "{{ edge_sensor_pair_delay }}"
+  changed_when: edge_sensor_pair.rc == 0
+  # Judged by the next task, so the reason is shown (the code is never in it).
+  failed_when: false
+  no_log: true
+  when:
+    - "'Paired: yes' not in edge_sensor_status.stdout"
+    - edge_pair_code | default('') | length > 0
+    - not edge_sensor_uses_outbox | bool or edge_sensor_outbox_ready | bool
+
+- name: Pairing failed
+  ansible.builtin.fail:
+    msg: "Pairing failed: {{ edge_sensor_pair.stderr | default('') }}"
+  when:
+    - edge_sensor_pair is not skipped
+    - edge_sensor_pair.rc != 0
+    - "'already paired' not in edge_sensor_pair.stderr"
+
+- name: The check to compare in the console
+  ansible.builtin.set_fact:
+    edge_sensor_check: "{{ (edge_sensor_pair.stdout | default('')) | regex_search('Check: ([0-9-]+)', '\\1') | default([''], true) | first }}"
+  when: edge_sensor_pair is not skipped and edge_sensor_pair.rc == 0
+
+- name: Paired now
+  ansible.builtin.set_fact:
+    edge_sensor_paired: "{{ 'Paired: yes' in edge_sensor_status.stdout or edge_sensor_pair is changed }}"

@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+# Relay side of the tunnel (roles/edge_relay): this host dials OUT to the edge
+# host; nothing listens for it here. The private key stays in
+# /etc/wireguard/{{ edge_relay_wg_interface }}.key (0600), never in this file.
+[Interface]
+Address = {{ edge_relay_wg_address }}/32
+PostUp = wg set %i private-key /etc/wireguard/{{ edge_relay_wg_interface }}.key
+
+[Peer]
+# The edge host. Only its tunnel address (the outbox) is routed through the tunnel.
+PublicKey = {{ edge_relay_wg_edge_public_key }}
+Endpoint = {{ edge_relay_wg_endpoint }}
+AllowedIPs = {{ edge_relay_wg_edge_address }}/32
+PersistentKeepalive = {{ edge_relay_wg_keepalive }}

@@ -13,7 +13,7 @@ set -euo pipefail
 kit="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dind_image="${DIND_IMAGE:-docker:28-dind}"
 # Upgrade path tested: the two newest releases in versions.yml.
-mapfile -t rels < <(sed -n 's/^  \(v[0-9][0-9.]*\):$/\1/p' "$kit/versions.yml" | sort -V | tail -n 2)
+mapfile -t rels < <(awk '/^openctem_releases:/{f=1;next} f&&/^[^ #]/{f=0} f&&/^  v[0-9]/{gsub(/[: ]/,"");print}' "$kit/versions.yml" | sort -V | tail -n 2)
 [ "${#rels[@]}" = 2 ] || { echo "versions.yml needs two releases for the upgrade test" >&2; exit 64; }
 id="$(date +%s)-$$"
 dind="octe2e-dind-$id"

@@ -1,0 +1,150 @@
+---
+# Edge sensor on a host outside your network (docs/EDGE-SENSOR.md).
+# Order: checks, firewall, signed images, keys, the outbox, pairing, the edge.
+- name: Settings
+  ansible.builtin.import_tasks: checks.yml
+
+- name: Public outbox warning
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: this opens port 443 to the listed addresses ({{ edge_sensor_outbox_allow_from | join(', ') }}).
+      Only the relay's pinned key can connect, every request is signed, and nobody else gets past the firewall;
+      still, the port is visible to those ranges. Prefer a bucket (s3) or WireGuard when you can.
+  when: edge_sensor_mode == 'public'
+
+- name: Packages
+  ansible.builtin.package:
+    name: "{{ (['nftables'] if edge_sensor_firewall | bool else []) + (['wireguard-tools'] if edge_sensor_mode == 'wireguard' else []) }}"
+    state: present
+  when: edge_sensor_firewall | bool or edge_sensor_mode == 'wireguard'
+
+- name: Docker Engine with the compose plugin is installed
+  ansible.builtin.command: docker compose version
+  changed_when: false
+  check_mode: false
+
+- name: Docker security options
+  ansible.builtin.command:
+    argv: [docker, info, --format, "{{ '{{json .SecurityOptions}}' }}"]
+  register: edge_sensor_docker_security
+  changed_when: false
+  check_mode: false
+
+# The bind-mounted key and mailbox files belong to the sensor's numeric user;
+# a remapped user could not read them.
+- name: Refuse user namespace remapping
+  ansible.builtin.assert:
+    that: "'userns' not in edge_sensor_docker_security.stdout"
+    fail_msg: >-
+      Docker runs with userns-remap on this host. The edge's key and mailbox files belong to uid
+      {{ edge_sensor_uid }} and could not be read by a remapped user. Use a host without userns-remap
+      for the edge sensor.
+
+- name: Folders (root's)
+  ansible.builtin.file:
+    path: "{{ edge_sensor_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Inbound firewall
+  ansible.builtin.import_tasks: firewall.yml
+  when: edge_sensor_firewall | bool
+
+- name: You run the firewall yourself
+  ansible.builtin.debug:
+    msg: "edge_sensor_firewall is false. Open inbound only: {{ edge_sensor_open_ports | join('; ') }}."
+  when: not (edge_sensor_firewall | bool)
+
+- name: Signed images
+  ansible.builtin.import_tasks: images.yml
+
+- name: The sensor's seccomp profile (from the verified image)
+  ansible.builtin.command:
+    argv: [docker, run, --rm, --network=none, --read-only, --cap-drop=ALL, --security-opt=no-new-privileges:true,
+           "--user={{ edge_sensor_uid }}:{{ edge_sensor_gid }}", "{{ edge_sensor_sensor_ref }}", seccomp-profile]
+  register: edge_sensor_seccomp
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Seccomp profile file
+  ansible.builtin.copy:
+    dest: "{{ edge_sensor_root }}/sensor-seccomp.json"
+    content: "{{ edge_sensor_seccomp.stdout | from_json | to_nice_json }}\n"
+    owner: root
+    group: root
+    mode: '0644'
+  register: edge_sensor_seccomp_file
+  when: not ansible_check_mode
+
+- name: Mailbox
+  ansible.builtin.import_tasks: mailbox.yml
+
+- name: WireGuard
+  ansible.builtin.import_tasks: wireguard.yml
+  when: edge_sensor_mode == 'wireguard'
+
+- name: Compose file
+  ansible.builtin.template:
+    src: compose.edge.yml.j2
+    dest: "{{ edge_sensor_root }}/compose.yml"
+    owner: root
+    group: root
+    mode: '0644'
+  register: edge_sensor_compose
+
+- name: Compose command
+  ansible.builtin.set_fact:
+    edge_sensor_compose_argv:
+      - docker
+      - compose
+      - -p
+      - "{{ edge_sensor_project }}"
+      - --project-directory
+      - "{{ edge_sensor_root }}"
+      - -f
+      - "{{ edge_sensor_root }}/compose.yml"
+
+- name: Start the outbox
+  ansible.builtin.command:
+    argv: "{{ edge_sensor_compose_argv + ['up', '-d', '--wait', '--wait-timeout', '60', 'outbox'] }}"
+  register: edge_sensor_outbox_up
+  changed_when: "'Started' in edge_sensor_outbox_up.stderr or 'Recreated' in edge_sensor_outbox_up.stderr"
+  when: edge_sensor_outbox_ready | bool and not ansible_check_mode
+
+- name: Restart the outbox after the tunnel changed (it binds the tunnel address)
+  ansible.builtin.command:
+    argv: "{{ edge_sensor_compose_argv + ['restart', 'outbox'] }}"
+  changed_when: true
+  when:
+    - edge_sensor_outbox_ready | bool and not ansible_check_mode
+    - not edge_sensor_outbox_up.changed
+    - edge_sensor_wg_conf.changed | default(false)
+
+- name: Pairing
+  ansible.builtin.import_tasks: pair.yml
+  when: not ansible_check_mode
+
+- name: Start the edge
+  ansible.builtin.command:
+    argv: "{{ edge_sensor_compose_argv + ['up', '-d', '--wait', '--wait-timeout', '60', 'edge'] }}"
+  register: edge_sensor_edge_up
+  changed_when: "'Started' in edge_sensor_edge_up.stderr or 'Recreated' in edge_sensor_edge_up.stderr"
+  when:
+    - not ansible_check_mode
+    - edge_sensor_paired | default(false) | bool
+
+- name: Restart the edge after a mailbox or seccomp change
+  ansible.builtin.command:
+    argv: "{{ edge_sensor_compose_argv + ['restart', 'edge'] }}"
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - edge_sensor_paired | default(false) | bool
+    - not edge_sensor_edge_up.changed
+    - (edge_sensor_mailbox_changed | default(false) | bool) or (edge_sensor_seccomp_file.changed | default(false))
+
+- name: Summary
+  ansible.builtin.import_tasks: summary.yml

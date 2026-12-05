@@ -1,0 +1,69 @@
+---
+# Relay side of an edge sensor (docs/EDGE-SENSOR.md), on a host INSIDE your
+# network that already runs a sensor of your tenant (the relay sensor). The
+# role writes that sensor's mailbox file (SENSOR_EDGE_MAILBOXES), and for the
+# outbox modes its outbox key and, with WireGuard, a tunnel that dials OUT to
+# the edge host. Nothing is opened inbound on this host.
+
+# Same choice as edge_sensor_mode on the edge host.
+edge_relay_mode: s3
+# Sensor release for `edge relay-key` (a key of openctem_sensor_releases).
+edge_relay_version: "{{ edge_sensor_version | default('') }}"
+# The mailbox's name: the console names it when you add the edge sensor
+# (lower-case letters, digits, - and _).
+edge_relay_mailbox_name: edge
+# Folder of the mailbox file and keys, mounted read-only into the relay
+# sensor at the same path. It belongs to the sensor's user (0700).
+edge_relay_dir: /etc/openctem/edge
+edge_relay_uid: 999
+edge_relay_gid: 999
+
+# The relay sensor's container (optional). When set, the role checks that it
+# has SENSOR_EDGE_MAILBOXES and the folder mount, and restarts it after a
+# change when edge_relay_restart_sensor is true.
+edge_relay_sensor_container: ''
+edge_relay_restart_sensor: false
+
+# --- s3 -------------------------------------------------------------------------
+# Same bucket and prefix as the edge; the relay's OWN keys (ansible-vault):
+# edge_relay_s3_access_key, edge_relay_s3_secret_key.
+edge_relay_s3_endpoint: ''
+edge_relay_s3_region: ''
+edge_relay_s3_bucket: ''
+edge_relay_s3_prefix: ''
+edge_relay_s3_path_style: false
+
+# --- dir ------------------------------------------------------------------------
+# The carried folder as the relay sensor sees it (mount it into the sensor).
+edge_relay_dir_path: ''
+
+# --- outbox (wireguard, public) -----------------------------------------------------
+# The certificate the edge play printed (base64, one line).
+edge_relay_outbox_server_cert: ''
+edge_relay_outbox_port: 8443
+# public: the edge host's public address or name (the outbox answers on 443).
+edge_relay_outbox_host: ''
+
+# --- wireguard ------------------------------------------------------------------
+edge_relay_wg_interface: wg-openctem
+edge_relay_wg_address: 10.77.0.2
+edge_relay_wg_edge_address: 10.77.0.1
+# The edge host's WireGuard public key and address:port (printed / known
+# from the edge play).
+edge_relay_wg_edge_public_key: ''
+edge_relay_wg_endpoint: ''
+edge_relay_wg_keepalive: 25
+
+edge_relay_uses_outbox: "{{ edge_relay_mode in ['wireguard', 'public'] }}"
+edge_relay_outbox_url: >-
+  {{ ('https://' ~ edge_relay_wg_edge_address ~ ':' ~ edge_relay_outbox_port) if edge_relay_mode == 'wireguard'
+  else ('https://' ~ edge_relay_outbox_host) }}
+# The relay is ready to write its mailbox file once it knows the edge's values.
+edge_relay_ready: >-
+  {{ (not edge_relay_uses_outbox | bool or edge_relay_outbox_server_cert | length > 0)
+  and (edge_relay_mode != 'wireguard' or (edge_relay_wg_edge_public_key | length > 0 and edge_relay_wg_endpoint | length > 0)) }}
+# The sensor image as pulled (versions.yml pin, through openctem_registry_mirror when set).
+edge_relay_sensor_ref: >-
+  {{ (openctem_sensor_releases[edge_relay_version].sensor | default(''))
+  | replace('ghcr.io/openctemio/', (openctem_registry_mirror | default('') | trim('/') ~ '/')
+  if openctem_registry_mirror | default('') | length > 0 else 'ghcr.io/openctemio/') }}

@@ -1,0 +1,38 @@
+---
+# Edge sensor host (docs/EDGE-SENSOR.md). Copy to group_vars/openctem_edge.yml in
+# YOUR inventory directory (outside this repository). Secrets (bucket keys) go
+# into an ansible-vault file next to it, never here. The pairing code is given
+# on the command line: -e edge_pair_code=XXXX-XXXX-XXXX-XXXX (never stored).
+
+# s3 (recommended) | wireguard | public | dir
+edge_sensor_mode: s3
+# A key of openctem_sensor_releases in versions.yml (the sensor release that
+# ships edge mode). The play refuses to run without it.
+edge_sensor_version: vX.Y.Z
+
+# SSH stays open from here only; nothing else is open in s3 and dir mode.
+admin_cidrs:
+  - 192.0.2.0/24
+
+# --- s3 ---
+edge_sensor_s3_endpoint: https://s3.example.com
+edge_sensor_s3_region: region-1
+edge_sensor_s3_bucket: openctem-edge
+edge_sensor_s3_prefix: site1
+# vault.yml (ansible-vault encrypt): the EDGE's own keys (put results, read scope):
+#   edge_sensor_s3_access_key: ...
+#   edge_sensor_s3_secret_key: ...
+
+# --- wireguard (no bucket) ---
+# From the relay play's output (second run of this play):
+# edge_sensor_wg_relay_public_key: <WireGuard public key of the relay host>
+# edge_sensor_outbox_client_pins: [sha256:<pin of the relay outbox key>]
+# Optional: only your relay's public range may send to the WireGuard port.
+# edge_sensor_wg_allow_from: [203.0.113.0/28]
+
+# --- public (opens TCP 443 to the listed addresses only) ---
+# edge_outbox_allow_from: [203.0.113.0/28]
+# edge_sensor_outbox_client_pins: [sha256:<pin of the relay outbox key>]
+
+# --- strict pairing: only a code typed on this host ---
+# edge_sensor_pair_mode: deny

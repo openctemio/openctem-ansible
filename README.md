@@ -53,7 +53,7 @@ Detailed references: [Installation scenarios](docs/INSTALL-SCENARIOS.md) ·
 [Private registry](docs/CORPORATE-REGISTRY.md) ·
 [Deploy without Ansible](docs/DEPLOY-STANDALONE.md) ·
 [Cloudflare Tunnel and Access](docs/CLOUDFLARE-ACCESS.md) ·
-[Firewall](docs/FIREWALL.md) · [Mail relay](docs/MAIL-RELAY.md) · [docs site page](docs/self-hosting-with-ansible.md).
+[Firewall](docs/FIREWALL.md) · [Mail relay](docs/MAIL-RELAY.md) · [Edge sensor](docs/EDGE-SENSOR.md) · [docs site page](docs/self-hosting-with-ansible.md).
 
 Step-by-step guides on the documentation site (they cover the same ground with more
 context, for both ways of serving OpenCTEM):
@@ -355,6 +355,24 @@ ansible-playbook -i $INV playbooks/60-monitoring.yml -K -e apply_monitoring=true
 ```
 
 Then run a restore drill ([§5](#5-backups-and-restore-drill)).
+
+### 3.12 Edge sensor (optional): scan from outside, results inside
+
+An edge sensor on an internet host outside your network checks your public
+attack surface; a sensor of your tenant inside the network (the relay) brings
+the sealed results in. Only the public scope leaves; nothing listens inside.
+Opt-in per host, on the inventory groups `openctem_edge` and
+`openctem_edge_relay`:
+
+```bash
+ansible-playbook -i $INV playbooks/72-edge-relay.yml -K --ask-vault-pass -e apply_edge_relay=true
+ansible-playbook -i $INV playbooks/70-edge-sensor.yml -K --ask-vault-pass -e apply_edge_sensor=true -e edge_pair_code=XXXX-XXXX-XXXX-XXXX
+```
+
+`edge_sensor_mode` is `s3` (a bucket, recommended), `wireguard`, `public`
+(opens TCP 443 to `edge_outbox_allow_from` only) or `dir`. Both plays need the
+sensor release with edge mode in `versions.yml` (`openctem_sensor_releases`).
+Steps per mode, the firewall and the pairing check: [docs/EDGE-SENSOR.md](docs/EDGE-SENSOR.md).
 
 ## 4. First administrator
 
@@ -1044,14 +1062,16 @@ boundary against root on the host.
 site.yml                 every stage in runbook order (each gated by apply_*)
 playbooks/               00-preflight 10-os 20-ssh 30-docker 35-firewall 50-openctem 52-mail-relay
                          55-backup 60-monitoring 71-rollback 80-audit 85-exposure-audit
+                         70-edge-sensor 72-edge-relay (optional edge sensor, own inventory groups)
 roles/                   os_baseline ssh docker firewall openctem cloudflared mail_relay backup monitoring
+                         edge_sensor edge_relay
                          (+ openctem_common: shared defaults, loads versions.yml)
 versions.yml             every pinned version and digest
 requirements.yml         exact collection versions
 inventories/example/     example inventory; copy it outside the repository
 docs/                    Cloudflare, firewall, docs-site page
 scripts/vendor-release.sh   add an OpenCTEM release (reads server/deploy, or api/deploy in releases from before the backend directory rename; the server image is openctem-server from v0.23.0, openctem-api before, both under the key api)
-tests/                   render.yml, vendor-release-layout.sh, console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, registry-mirror.sh, cloudflared-restart.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD)
+tests/                   render.yml, vendor-release-layout.sh, console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, registry-mirror.sh, cloudflared-restart.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
 ```
 
 Tests never touch your workstation's containers: `tests/smoke.sh` and
