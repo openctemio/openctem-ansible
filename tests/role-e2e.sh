@@ -26,7 +26,7 @@ esac
 echo "local daemon ($(docker context show 2>/dev/null || echo default)): used ONLY to create/remove $dind and $net"
 cleanup() {
 	[ "${KEEP:-0}" = 1 ] && { echo "KEEP=1: left $dind and $net"; return; }
-	docker rm -f "$dind" > /dev/null 2>&1 || true
+	docker rm -f -v "$dind" > /dev/null 2>&1 || true
 	docker network rm "$net" > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
