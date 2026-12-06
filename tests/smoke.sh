@@ -53,7 +53,7 @@ cleanup() {
 		echo "KEEP=1: left $dind and $net running"
 		return
 	fi
-	docker rm -f "$dind" "$lan" > /dev/null 2>&1 || true
+	docker rm -f -v "$dind" "$lan" > /dev/null 2>&1 || true
 	docker network rm "$net" > /dev/null 2>&1 || true
 }
 trap cleanup EXIT

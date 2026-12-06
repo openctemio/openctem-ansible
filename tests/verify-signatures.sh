@@ -9,7 +9,7 @@ id="$(date +%s)-$$"
 dind="octsig-dind-$id"
 case "${DOCKER_HOST:-}" in "" | unix:///var/run/docker.sock | unix:///run/docker.sock) ;; *) echo "unset DOCKER_HOST" >&2; exit 64 ;; esac
 echo "local daemon: used ONLY to create/remove $dind"
-trap 'docker rm -f "$dind" > /dev/null 2>&1 || true' EXIT
+trap 'docker rm -f -v "$dind" > /dev/null 2>&1 || true' EXIT
 docker run -d --rm --privileged --name "$dind" --hostname "$dind" -e DOCKER_TLS_CERTDIR= "${DIND_IMAGE:-docker:28-dind}" > /dev/null
 for _ in $(seq 1 60); do docker exec "$dind" docker info > /dev/null 2>&1 && break; sleep 1; done
 [ "$(docker exec "$dind" docker info --format '{{.Name}}')" = "$dind" ] || { echo "not the DinD daemon" >&2; exit 64; }
