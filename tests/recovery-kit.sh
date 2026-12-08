@@ -43,7 +43,7 @@ case "$*" in
 *" create "*) cat >"$STUB_DIR/stdin"; printf 'age-encryption.org/v1 stub\n'; echo "check_code: K7Q2XM" >&2 ;;
 *" verify"*) cat >"$STUB_DIR/verify-stdin"; echo "result: PASS" ;;
 *"ps --format"*) echo running ;;
-*"key-check"*) echo "APP_ENCRYPTION_KEY=00112233445566778899aabbccddeeff" ;;
+*"key-check"*) printf '%s=%s\n' APP_ENCRYPTION_KEY "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" ;;
 esac
 STUB
 chmod +x "$bin/docker"
