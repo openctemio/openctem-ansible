@@ -2,3 +2,5 @@
 # placeholders and test fixtures, none a real credential (history audit 2026-10-18).
 # Add a line only after confirming the match is not a real credential.
 388e1b810cff06b623902ab3ab27eadb0d2eca80:roles/infra_console/tasks/present.yml:generic-password:39
+# tests/recovery-kit.sh:46 in d5bb59e: a fixed fake hex check value in a test stub (now generated per run), not a credential.
+d5bb59e3e42e5e325f9c808e9fc6fcc690873451:tests/recovery-kit.sh:generic-api-key:46
