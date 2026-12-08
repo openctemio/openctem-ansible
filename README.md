@@ -826,6 +826,30 @@ encrypted:
 3. Test the restore on a scratch host at least once: `age -d -i ctem.age
    signer-keys.tar.gz.age | tar -tz`.
 
+### Recovery kit
+
+A database backup is useless without the keys that go with it. The recovery
+kit is **one file**, encrypted with age, that holds them: the generated secret
+files (`APP_ENCRYPTION_KEY`, `FINGERPRINT_KEY`, the database and Redis
+passwords, ...), the job signer's key, the gateway's internal CA root and the
+sensor CA, with a SHA-256 of each and a 6-character check code. It is written
+by the `recovery-kit` command of the release's own API image, in a container
+with no network, read-only mounts and one capability; nothing is sent anywhere.
+
+| Setting | Effect |
+|---|---|
+| `openctem_recovery_kit_passphrase` (Ansible Vault, 12+ characters) | The kit is encrypted with this passphrase (age scrypt). Every run of `50-openctem.yml` and `80-audit.yml` runs the **restore drill**: it opens the kit, checks every checksum and compares each key with this server's files and the running API (by check values, never printing a key). A kit the drill finds out of date (a key changed, or a new passphrase) is kept as `<file>.<UTC time>` and a new one written. |
+| `openctem_recovery_kit_recipient` (default `backup_age_recipient`) | Used when there is no passphrase: the kit is encrypted to this age public key and written once. Run the drill where the identity is: `age -d -i id.txt kit.age \| tar -t`, or `recovery-kit verify -identity id.txt`. |
+| neither | No kit; every run prints a warning. |
+| `openctem_recovery_kit_out` | Where the kit is written on the server, default `/root/openctem-recovery-kit-<host>.age` (0600, never over a file). |
+| `openctem_recovery_kit_fetch_dir` | A directory on the controller to copy the kit to. Keep the kit off the server either way (password manager, offline media) and the passphrase apart from it. |
+
+The passphrase reaches the host script on stdin only (`no_log`); it is never an
+argument, an environment variable or a log line. Releases whose image has no
+`recovery-kit` command skip the step with a warning. Restore on a new host, the
+kit format and the `./openctem recovery-kit` commands of the Compose install:
+`docs/deployment/recovery-kit.md` in the OpenCTEM repository.
+
 ## 6. Upgrade and rollback
 
 Releases this kit can run are listed in `versions.yml` (`openctem_releases`,
@@ -1071,7 +1095,7 @@ requirements.yml         exact collection versions
 inventories/example/     example inventory; copy it outside the repository
 docs/                    Cloudflare, firewall, docs-site page
 scripts/vendor-release.sh   add an OpenCTEM release (reads server/deploy, or api/deploy in releases from before the backend directory rename; the server image is openctem-server from v0.23.0, openctem-api before, both under the key api)
-tests/                   render.yml, vendor-release-layout.sh, console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, registry-mirror.sh, cloudflared-restart.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
+tests/                   render.yml, vendor-release-layout.sh, console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, recovery-kit.sh, registry-mirror.sh, cloudflared-restart.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
 ```
 
 Tests never touch your workstation's containers: `tests/smoke.sh` and

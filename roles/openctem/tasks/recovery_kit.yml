@@ -1,0 +1,114 @@
+---
+# The recovery kit (OpenCTEM server/docs/deployment/recovery-kit.md): one age
+# file with what a restore needs besides the database. Passphrase mode: a kit
+# is written when there is none, checked by the restore drill on every run,
+# and a kit the drill finds out of date (or that no longer opens with the
+# passphrase) is kept under a dated name while a new one is written. Recipient
+# mode: written once (the drill runs off this server, with the identity).
+# The passphrase reaches the script on stdin only, under no_log.
+
+- name: Recovery kit mode
+  ansible.builtin.set_fact:
+    openctem_recovery_kit_mode: >-
+      {{ 'passphrase' if openctem_recovery_kit_passphrase | length > 0
+         else ('recipient' if openctem_recovery_kit_recipient | length > 0 else 'none') }}
+
+- name: No recovery kit (neither a passphrase nor a recipient is set)
+  ansible.builtin.debug:
+    msg: >-
+      NO RECOVERY KIT: set openctem_recovery_kit_passphrase (in Ansible Vault) or openctem_recovery_kit_recipient
+      (an age public key). Without a kit, losing this server loses the encryption key, the job signer's key and the
+      CAs, and no database backup can be restored into a working installation.
+  when: openctem_recovery_kit_mode == 'none'
+
+- name: The release's image has the recovery-kit command
+  ansible.builtin.command: /usr/local/sbin/openctem-recovery-kit available
+  register: openctem_recovery_kit_available
+  changed_when: false
+  failed_when: false
+  when: openctem_recovery_kit_mode != 'none'
+
+- name: This release cannot write a recovery kit
+  ansible.builtin.debug:
+    msg: >-
+      {{ openctem_version }} has no recovery-kit command (added in a later release). Until then the daily
+      openctem-backup (encrypted with backup_age_recipient) is the only copy of the secrets and keys.
+  when: openctem_recovery_kit_mode != 'none' and openctem_recovery_kit_available.rc != 0
+
+- name: Recovery kit file
+  ansible.builtin.stat:
+    path: "{{ openctem_recovery_kit_out }}"
+  register: openctem_recovery_kit_stat
+  when: openctem_recovery_kit_mode != 'none' and openctem_recovery_kit_available.rc == 0
+
+- name: Restore drill of the existing kit
+  ansible.builtin.command:
+    argv: [/usr/local/sbin/openctem-recovery-kit, verify, "{{ openctem_recovery_kit_out }}"]
+    stdin: "{{ openctem_recovery_kit_passphrase }}"
+  register: openctem_recovery_kit_drill
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when:
+    - openctem_recovery_kit_mode == 'passphrase'
+    - openctem_recovery_kit_available.rc == 0
+    - openctem_recovery_kit_stat.stat.exists
+
+- name: Restore drill result
+  ansible.builtin.debug:
+    msg: "{{ (openctem_recovery_kit_drill.stdout_lines | default([])) + (openctem_recovery_kit_drill.stderr_lines | default([])) }}"
+  when: openctem_recovery_kit_drill is not skipped
+
+- name: Keep the out-of-date kit under a dated name
+  ansible.builtin.command:
+    argv: [mv, -n, "{{ openctem_recovery_kit_out }}", "{{ openctem_recovery_kit_out }}.{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}"]
+  changed_when: true
+  when:
+    - openctem_recovery_kit_drill is not skipped
+    - openctem_recovery_kit_drill.rc != 0
+
+- name: Write the recovery kit
+  ansible.builtin.command:
+    argv: [/usr/local/sbin/openctem-recovery-kit, create, "{{ openctem_recovery_kit_out }}"]
+    stdin: "{{ openctem_recovery_kit_passphrase if openctem_recovery_kit_mode == 'passphrase' else omit }}"
+  register: openctem_recovery_kit_create
+  changed_when: true
+  no_log: true
+  when:
+    - openctem_recovery_kit_mode != 'none'
+    - openctem_recovery_kit_available.rc == 0
+    - not openctem_recovery_kit_stat.stat.exists or (openctem_recovery_kit_drill is not skipped and openctem_recovery_kit_drill.rc != 0)
+
+- name: Recovery kit written (check code; record it with the kit)
+  ansible.builtin.debug:
+    msg: "{{ openctem_recovery_kit_create.stderr_lines | default([]) }}"
+  when: openctem_recovery_kit_create is not skipped
+
+- name: Restore drill of the new kit
+  ansible.builtin.command:
+    argv: [/usr/local/sbin/openctem-recovery-kit, verify, "{{ openctem_recovery_kit_out }}"]
+    stdin: "{{ openctem_recovery_kit_passphrase }}"
+  register: openctem_recovery_kit_drill_new
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when:
+    - openctem_recovery_kit_create is not skipped
+    - openctem_recovery_kit_mode == 'passphrase'
+
+- name: The new kit passes the restore drill
+  ansible.builtin.assert:
+    that: openctem_recovery_kit_drill_new.rc == 0
+    fail_msg: "{{ (openctem_recovery_kit_drill_new.stdout_lines | default([])) + (openctem_recovery_kit_drill_new.stderr_lines | default([])) }}"
+    quiet: true
+  when: openctem_recovery_kit_drill_new is not skipped
+
+- name: Copy the kit off the server (to the controller)
+  ansible.builtin.fetch:
+    src: "{{ openctem_recovery_kit_out }}"
+    dest: "{{ openctem_recovery_kit_fetch_dir }}/"
+    flat: true
+  when:
+    - openctem_recovery_kit_fetch_dir | length > 0
+    - openctem_recovery_kit_mode != 'none'
+    - openctem_recovery_kit_available.rc == 0

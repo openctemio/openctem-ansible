@@ -71,6 +71,7 @@
     - { src: openctem-verify.sh.j2, dest: openctem-verify }
     - { src: openctem-bootstrap-admin.sh.j2, dest: openctem-bootstrap-admin }
     - { src: openctem-relay-command.sh.j2, dest: openctem-relay-command }
+    - { src: openctem-recovery-kit.sh.j2, dest: openctem-recovery-kit }
 
 - name: Generate secrets on the server (values never leave it)
   ansible.builtin.command: /usr/local/sbin/openctem-secrets
@@ -138,3 +139,8 @@
 
 - name: Deploy
   ansible.builtin.import_tasks: deploy.yml
+
+# After a verified deploy: the signer and gateway keys exist by then.
+- name: Recovery kit
+  ansible.builtin.import_tasks: recovery_kit.yml
+  when: not ansible_check_mode

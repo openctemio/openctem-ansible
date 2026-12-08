@@ -12,6 +12,9 @@
       - cloudflared_image is search('@sha256:[0-9a-f]{64}$')
     fail_msg: '{{ openctem_version }} is not in openctem_releases, or an image is not pinned by digest (scripts/vendor-release.sh).'
 
+- name: Recovery kit settings
+  ansible.builtin.import_tasks: recovery_kit_checks.yml
+
 # Private registry settings (openctem_registry_mirror and friends).
 - name: Registry mirror settings
   ansible.builtin.import_tasks: mirror_checks.yml

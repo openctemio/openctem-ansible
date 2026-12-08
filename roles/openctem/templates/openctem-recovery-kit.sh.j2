@@ -1,0 +1,84 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# The recovery kit of this server: ONE file, encrypted with age, holding what a
+# restore needs besides the database dump: the generated secret files, the job
+# signer's key, the gateway's CA and the sensor CA. Written and checked by the
+# recovery-kit command of the release's API image, in a container with no
+# network, read-only mounts and one capability (DAC_READ_SEARCH, to read the
+# other services' key files). Run as root by roles/openctem.
+#
+#   openctem-recovery-kit available        exit 0 when this release has the command
+#   openctem-recovery-kit create <file>    write a new kit (never over a file), 0600
+#   openctem-recovery-kit verify <kit>     the restore drill (exit 0 pass, 1 a piece
+#                                          is missing or differs, 2 does not open)
+#
+# Passphrase mode: the passphrase is the first line of stdin (the role passes
+# it from Ansible Vault with no_log). It is never an argument, never in the
+# environment and never printed. Recipient mode (no passphrase): the kit is
+# encrypted to the age PUBLIC key below; it is then opened with the identity,
+# off this server, so verify is not available here.
+set -euo pipefail
+umask 077
+
+PROJECT='{{ openctem_project }}'
+case "$PROJECT" in
+''|{{ openctem_protected_projects | join('|') }}) echo "refusing compose project '$PROJECT'" >&2; exit 64 ;;
+esac
+ROOT='{{ openctem_root }}'
+IMAGE='{{ openctem_api_image }}'
+HOST='{{ openctem_app_host }}'
+VERSION='{{ openctem_version }}'
+RECIPIENT='{{ openctem_recovery_kit_recipient if (openctem_recovery_kit_passphrase | default('') | length) == 0 else '' }}'
+compose_files=(-f "$ROOT/compose.yml")
+[ -f "$ROOT/compose.cloudflared.yml" ] && compose_files+=(-f "$ROOT/compose.cloudflared.yml")
+dc() { docker compose -p "$PROJECT" --project-directory "$ROOT" "${compose_files[@]}" "$@"; }
+
+kit() { # kit <recovery-kit args...>: the command in its locked-down container
+	docker run --rm -i --network none --read-only --user 0:0 \
+		--cap-drop ALL --cap-add DAC_READ_SEARCH --security-opt no-new-privileges:true \
+		--log-driver none \
+		-v '{{ openctem_secrets_dir }}:/kit/secrets:ro' \
+{% if openctem_job_signer | bool %}
+		-v "${PROJECT}_signer-keys:/kit/signer-keys:ro" \
+{% endif %}
+		-v "${PROJECT}_gateway-data:/kit/gateway-data:ro" \
+		-v "${PROJECT}_api-data:/kit/api-data:ro" \
+		--entrypoint /app/recovery-kit "$IMAGE" "$@"
+}
+
+usage() { sed -n '9,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+case "${1:-}" in
+available)
+	kit help </dev/null >/dev/null 2>&1
+	;;
+create)
+	out="${2:-}"
+	[ -n "$out" ] || usage
+	[ ! -e "$out" ] || { echo "$out exists; a kit is never written over a file" >&2; exit 1; }
+	tmp="$out.partial.$$"
+	trap 'rm -f "$tmp"' EXIT
+	if [ -n "$RECIPIENT" ]; then
+		kit create -host "$HOST" -version "$VERSION" -recipient "$RECIPIENT" </dev/null >"$tmp"
+	else
+		# stdin: the passphrase line, handed on unchanged.
+		kit create -host "$HOST" -version "$VERSION" >"$tmp"
+	fi
+	[ -s "$tmp" ] || { echo "the kit is empty" >&2; exit 1; }
+	chmod 0600 "$tmp"
+	mv "$tmp" "$out"
+	trap - EXIT
+	;;
+verify)
+	k="${2:-}"
+	[ -f "$k" ] || usage
+	[ -z "$RECIPIENT" ] || { echo "the kit is encrypted to an age public key: verify it where its identity is (recovery-kit verify -identity FILE)" >&2; exit 2; }
+	running=""
+	if [ "$(dc ps --format '{{ '{{' }}.State{{ '}}' }}' api 2>/dev/null)" = running ]; then
+		running="$(dc exec -T api /app/recovery-kit key-check </dev/null 2>/dev/null | tr -d '\r' | head -n 1 || true)"
+	fi
+	IFS= read -r pass || { echo "no passphrase on stdin" >&2; exit 2; }
+	{ printf '%s\n' "$pass"; cat "$k"; } | kit verify ${running:+-running "$running"}
+	;;
+*) usage ;;
+esac

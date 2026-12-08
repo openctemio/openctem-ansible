@@ -75,6 +75,26 @@ openctem_job_signer: true
 #   enforce  refuses jobs outside the scope people approved. Set it after the
 #            ledger import.
 openctem_signer_ledger: audit
+
+# --- Recovery kit (OpenCTEM server/docs/deployment/recovery-kit.md) ---------------
+# One file, encrypted with age, with what a restore needs besides the database:
+# the generated secret files, the job signer's key, the gateway and sensor CAs.
+# Written on the server after the deploy (mode 0600, never over a file) and
+# checked by a restore drill on every run; a kit the drill finds out of date
+# (a key changed) is kept and a new one written next to it.
+#   openctem_recovery_kit_passphrase  the recovery passphrase (at least 12
+#                                     characters): keep it in Ansible Vault.
+#                                     The drill needs it.
+#   openctem_recovery_kit_recipient   used when the passphrase is empty: an age
+#                                     PUBLIC key (age1...); the kit is then
+#                                     opened off this server with the identity.
+# Neither set: no kit, one warning per run. Releases whose image has no
+# recovery-kit command skip the step with a warning.
+openctem_recovery_kit_out: "/root/openctem-recovery-kit-{{ openctem_app_host | default('openctem') }}.age"
+openctem_recovery_kit_passphrase: ''
+openctem_recovery_kit_recipient: "{{ backup_age_recipient | default('') }}"
+# A directory on the controller to copy the kit to (off the server); empty: not copied.
+openctem_recovery_kit_fetch_dir: ''
 # Feed relay (the platform makes no outbound feed requests; a platform-owned
 # shared sensor downloads signed feed files and uploads them). The kit installs
 # no sensor, so this is only the signer's side: extra https origins (a mirror)
