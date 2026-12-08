@@ -22,6 +22,26 @@
     - name: Display report
       ansible.builtin.debug:
         var: report.stdout_lines
+    # Restore drill of the recovery kit (roles/openctem/tasks/recovery_kit.yml):
+    # passphrase mode only; the passphrase goes to the script on stdin.
+    - name: Recovery kit restore drill
+      ansible.builtin.command:
+        argv:
+          - /usr/local/sbin/openctem-recovery-kit
+          - verify
+          - "{{ openctem_recovery_kit_out | default('/root/openctem-recovery-kit-' ~ (openctem_app_host | default('openctem')) ~ '.age') }}"
+        stdin: "{{ openctem_recovery_kit_passphrase }}"
+      register: recovery_kit_drill
+      changed_when: false
+      failed_when: false
+      no_log: true
+      when: openctem_recovery_kit_passphrase | default('') | length > 0
+    - name: Recovery kit restore drill result
+      ansible.builtin.assert:
+        that: recovery_kit_drill.rc == 0
+        fail_msg: "{{ (recovery_kit_drill.stdout_lines | default([])) + (recovery_kit_drill.stderr_lines | default([])) }}"
+        success_msg: "{{ recovery_kit_drill.stdout_lines | default([]) }}"
+      when: recovery_kit_drill is not skipped
     - name: Assert forwarding for Docker bridge networking
       ansible.builtin.command: sysctl -n net.ipv4.ip_forward
       changed_when: false

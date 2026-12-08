@@ -44,6 +44,7 @@
         - { role: openctem, src: openctem-verify.sh.j2, dest: scripts/openctem-verify }
         - { role: openctem, src: openctem-bootstrap-admin.sh.j2, dest: scripts/openctem-bootstrap-admin }
         - { role: openctem, src: openctem-relay-command.sh.j2, dest: scripts/openctem-relay-command }
+        - { role: openctem, src: openctem-recovery-kit.sh.j2, dest: scripts/openctem-recovery-kit }
         - { role: backup, src: openctem-backup.sh.j2, dest: scripts/openctem-backup }
         - { role: backup, src: openctem-restore-drill.sh.j2, dest: scripts/openctem-restore-drill }
         - { role: backup, src: openctem-restore.sh.j2, dest: scripts/openctem-restore }

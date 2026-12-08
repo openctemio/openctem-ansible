@@ -1,0 +1,15 @@
+---
+# Runs only the recovery kit settings checks of roles/openctem (tests/recovery-kit.sh).
+- name: Recovery kit checks
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/openctem_common/defaults/main.yml
+    - ../roles/openctem/defaults/main.yml
+    - ../roles/backup/defaults/main.yml
+    - ../versions.yml
+    - vars.yml
+  tasks:
+    - name: Checks
+      ansible.builtin.import_tasks: ../roles/openctem/tasks/recovery_kit_checks.yml

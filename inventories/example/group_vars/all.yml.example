@@ -39,6 +39,14 @@ backup_age_recipient: ''
 # Off-host copy of each encrypted backup ($1 = its directory), e.g.
 #   rclone copy --config /root/.config/rclone/rclone.conf "$1" remote:openctem/$(basename "$1")
 backup_offsite_command: ''
+# Recovery kit (README "Recovery kit"): one age file with the secrets and keys a
+# restore needs, written after the deploy and checked by a restore drill.
+# The passphrase (12+ characters) is a credential: put it in group_vars/vault.yml
+# (ansible-vault encrypt) as vault_openctem_recovery_kit_passphrase. Without it
+# the kit is encrypted to backup_age_recipient (no drill on the host).
+openctem_recovery_kit_passphrase: "{{ vault_openctem_recovery_kit_passphrase | default('') }}"
+# Copy the kit to this directory on the controller after it is written ('' = no copy).
+openctem_recovery_kit_fetch_dir: ''
 backup_keep_days: 14
 # Backups are signed on the host. Keep the PUBLIC key OFF the host (the backup
 # play prints the line) and give it to restores with --allowed-signers=FILE;

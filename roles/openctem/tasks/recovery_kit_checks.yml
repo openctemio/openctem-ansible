@@ -1,0 +1,13 @@
+---
+# The recovery kit settings (recovery_kit.yml), checked before anything changes.
+- name: Recovery kit settings are valid
+  ansible.builtin.assert:
+    that:
+      - openctem_recovery_kit_passphrase | length == 0 or openctem_recovery_kit_passphrase | length >= 12
+      - "'\n' not in openctem_recovery_kit_passphrase"
+      - openctem_recovery_kit_recipient | length == 0 or openctem_recovery_kit_recipient is match('^age1[02-9ac-hj-np-z]{58}$')
+      - openctem_recovery_kit_out is match('^/')
+    fail_msg: >-
+      openctem_recovery_kit_passphrase must be one line of at least 12 characters (keep it in Ansible Vault),
+      openctem_recovery_kit_recipient an age PUBLIC key (age1...), openctem_recovery_kit_out an absolute path.
+  no_log: true
