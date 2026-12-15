@@ -35,6 +35,30 @@
 #                          openctem_feed_no_proxy, <secrets>/feed_proxy_url); older APIs refuse to start
 #                          with them, so the preflight refuses the settings for a release without it.
 openctem_releases:
+  v0.32.1:
+    admin_plane: true
+    console_db_role: true
+    console_service: true
+    relay_tokens: true
+    admin_audit_sink_removed: true
+    feed_proxy: true
+    api: ghcr.io/openctemio/openctem-server@sha256:7193ef5aae9329f0ce1b17cfa433a7dfe044cacb649adb5f683669c681d22c2c
+    web: ghcr.io/openctemio/openctem-web@sha256:c8ff83ddea1251eba63a8393b9e6ca8a41daf98e00597f3403a4ef58ca25b792
+    gateway: ghcr.io/openctemio/openctem-gateway@sha256:ee66ca2326d255238e381286a0428d0c1f12bc8850ecf49d31b96d7c76f638fd
+    migrations: ghcr.io/openctemio/migrations@sha256:ea2821e04b7094aca8d3c41c983f2fdfa985799549df47f4f918d2bf35e31a97
+    console: ghcr.io/openctemio/openctem-console@sha256:6798e28882e796e8a91359a0c7a7e80b7baf69732780a52f8b53d16d316530b3
+  v0.32.0:
+    admin_plane: true
+    console_db_role: true
+    console_service: true
+    relay_tokens: true
+    admin_audit_sink_removed: true
+    feed_proxy: true
+    api: ghcr.io/openctemio/openctem-server@sha256:c71fe856465adbd72db36ef69935a4642545d0edf19f4e3119bbc7eddf1a3d32
+    web: ghcr.io/openctemio/openctem-web@sha256:6293a18fad8f7d1518e25aaef3a4c091b6585643746f894c9c8efc2ea196f2f1
+    gateway: ghcr.io/openctemio/openctem-gateway@sha256:a234360b6b0769a0c470ada1fdd300efa39fa70ac67ed0ac1a8f76375caf9040
+    migrations: ghcr.io/openctemio/migrations@sha256:1212d41e5f2c2cc568a7c1e527691c2e82a5d5c2c80cd23760b877ac384d60ce
+    console: ghcr.io/openctemio/openctem-console@sha256:746f3bf3b8e0a2ec6cc542cc8fd7e30958b760faebd599d22f54958bfbd4674f
   v0.31.1:
     admin_plane: true
     console_db_role: true
