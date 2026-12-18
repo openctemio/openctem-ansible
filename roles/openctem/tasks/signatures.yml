@@ -114,3 +114,21 @@
       changed_when: false
       check_mode: false
       when: openctem_feed_relay_sensor | bool
+
+    - name: Verify the bundled Tenable.sc connector image signature (the connector's release workflow)
+      ansible.builtin.command:
+        argv: "{{ openctem_cosign_run + openctem_cosign_registry_args + openctem_cosign_verify_tenable }}"
+      vars:
+        openctem_cosign_verify_tenable:
+          - "{{ openctem_cosign_ref }}"
+          - verify
+          - "{{ openctem_tenable_connector_image_ref }}"
+          - --certificate-identity
+          - "{{ openctem_tenable_connector_cosign_identity }}"
+          - --certificate-oidc-issuer
+          - "{{ openctem_cosign_issuer }}"
+          - --output
+          - text
+      changed_when: false
+      check_mode: false
+      when: openctem_tenable_connector_active | bool

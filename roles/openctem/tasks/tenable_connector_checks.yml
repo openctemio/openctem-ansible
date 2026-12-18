@@ -1,0 +1,45 @@
+---
+# Bundled Tenable.sc connector settings (defaults/main.yml, "Bundled Tenable.sc
+# connector"; docs/TENABLE-CONNECTOR.md). Nothing is checked while it is off.
+- name: The connector setting is a boolean
+  ansible.builtin.assert:
+    that: (openctem_tenable_connector_enabled | string | lower) in ['true', 'false']
+    fail_msg: openctem_tenable_connector_enabled must be true or false.
+    quiet: true
+
+- name: The connector runs with the job signer, on a release that registers its token
+  ansible.builtin.assert:
+    that:
+      - openctem_job_signer | bool
+    fail_msg: >-
+      The bundled Tenable.sc connector pins the job signer's public key: it needs openctem_job_signer: true
+      (or set openctem_tenable_connector_enabled: false).
+    quiet: true
+  when: openctem_tenable_connector_active | bool
+
+- name: The connector's name, limits, URL, image and networks are well formed
+  ansible.builtin.assert:
+    that:
+      - openctem_tenable_connector_name is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+      - openctem_tenable_connector_mem is match('^[0-9]+[mg]$')
+      - (openctem_tenable_connector_cpus | string) is match('^[0-9]+(\.[0-9]+)?$')
+      - (openctem_tenable_connector_pids | string) is match('^[0-9]+$')
+      - openctem_tenable_connector_api_url is match('^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$')
+      - openctem_net_tenable_connector_egress is match('^172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}$')
+      - openctem_tenable_connector_image is match('^ghcr\.io/openctemio/connector-tenable:v[0-9][0-9.]*(@sha256:[a-f0-9]{64})?$')
+      - openctem_tenable_connector_deny_extra is iterable
+      - openctem_tenable_connector_deny_extra is not string
+      - >-
+        openctem_tenable_connector_deny_extra
+        | reject('match', '^[0-9a-fA-F:.]+(/[0-9]{1,3})?$') | list | length == 0
+      - >-
+        [openctem_net_tenable_connector_egress, openctem_net_origin, openctem_net_data, openctem_net_tunnel,
+        openctem_net_egress_api, cloudflared_net_egress, openctem_net_mail_submit, openctem_net_mail_egress,
+        openctem_net_relay_egress] | unique | length == 9
+    fail_msg: >-
+      openctem_tenable_connector_name: letters, digits, dot, dash, underscore (64 at most); _mem like 256m;
+      _cpus like 0.5; _api_url https://host[:port] with no path; _deny_extra a list of CIDRs or addresses;
+      openctem_tenable_connector_image ghcr.io/openctemio/connector-tenable:vX.Y.Z[@sha256:...];
+      openctem_net_tenable_connector_egress its own /24 (172.16-31.x), not shared with any other network of the kit.
+    quiet: true
+  when: openctem_tenable_connector_enabled | bool

@@ -130,6 +130,38 @@ openctem_feed_relay_sensor_image: >-
   {{ openctem_sensor_relay_image | replace('ghcr.io/openctemio/', (openctem_registry_mirror | trim('/') ~ '/'))
   if openctem_registry_mirror | length > 0 else openctem_sensor_relay_image }}
 
+# --- Bundled Tenable.sc connector (docs/TENABLE-CONNECTOR.md) ---------------------------
+# openctem_tenable_connector_enabled (default true, roles/openctem_common) installs one
+# small connector container beside the platform. It does NOTHING until an
+# organization picks "This platform" in its Tenable.sc integration dialog: it
+# holds no Tenable.sc keys at rest (the platform sends them sealed, per job) and
+# is an idle process. An install with more than one organization never uses it
+# (the platform refuses). Set it to false to not install it. It is also not
+# rendered for an OpenCTEM release that lacks `connector_token: true` in versions.yml.
+openctem_tenable_connector_name: platform-tenable-sc
+openctem_tenable_connector_mem: 256m
+openctem_tenable_connector_cpus: '0.5'
+openctem_tenable_connector_pids: 128
+# Reaches the platform at its public URL (like the feed relay sensor), through the
+# tunnel or your reverse proxy: real TLS, no CA file to carry.
+openctem_tenable_connector_api_url: "https://{{ openctem_app_host }}"
+# Addresses the connector refuses as a Tenable.sc target even if routing allowed them:
+# every fixed subnet of this install is always listed (compose template); add your
+# own CIDRs or addresses here (for example this host's own addresses).
+openctem_tenable_connector_deny_extra: []
+# The single-use enrollment token (generated on the server, 0400 root, kept across runs).
+openctem_tenable_connector_env_file: "{{ openctem_secrets_dir }}/tenable-connector.env"
+# Keyless signature identity: the connector's release workflow at its pinned tag.
+openctem_tenable_connector_cosign_identity: >-
+  https://github.com/openctemio/connector-tenable/.github/workflows/images.yml@refs/tags/{{ openctem_tenable_connector_version }}
+openctem_tenable_connector_image_ref: >-
+  {{ openctem_tenable_connector_image | replace('ghcr.io/openctemio/', (openctem_registry_mirror | trim('/') ~ '/'))
+  if openctem_registry_mirror | length > 0 else openctem_tenable_connector_image }}
+# Rendered only when enabled AND the release can register its token.
+openctem_tenable_connector_active: >-
+  {{ openctem_tenable_connector_enabled | bool
+  and (openctem_releases[openctem_version].connector_token | default(false) | bool) }}
+
 # --- Sizing: 4 vCPU / 7 GB host, ~1.5 GB left to the OS ------------------------------
 openctem_mem_postgres: 2g
 openctem_mem_api: 1536m
@@ -275,7 +307,7 @@ openctem_admin_bind: ''
 openctem_admin_allowed_cidrs: [127.0.0.0/8, '::1/128', 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 'fc00::/7']
 
 # One-shot jobs of the compose file (skipped when starting an older release).
-openctem_oneshot_services: [gateway-init, datastore-tls, db-roles, db-grants, migrate, migrate-extension, relay-sensor-enrollment]
+openctem_oneshot_services: [gateway-init, datastore-tls, db-roles, db-grants, migrate, migrate-extension, relay-sensor-enrollment, tenable-connector-enrollment]
 
 # --- Upgrade ---------------------------------------------------------------------------
 # A backup must succeed before images change on a running installation.

@@ -29,6 +29,6 @@
     that:
       - >-
         [openctem_net_mail_submit, openctem_net_mail_egress, openctem_net_origin, openctem_net_data, openctem_net_tunnel,
-        openctem_net_egress_api, cloudflared_net_egress] | unique | length == 7
+        openctem_net_egress_api, cloudflared_net_egress, openctem_net_relay_egress, openctem_net_tenable_connector_egress] | unique | length == 9
     fail_msg: The mail relay networks (openctem_net_mail_submit, openctem_net_mail_egress) must not share a /24 with any other stack network.
     quiet: true

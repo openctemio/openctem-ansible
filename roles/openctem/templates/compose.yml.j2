@@ -2,6 +2,9 @@
 {% set img = openctem_images %}
 {% set admin_plane = rel.admin_plane | default(false) | bool %}
 {% set console_db_role = rel.console_db_role | default(false) | bool %}
+{% set tenable_connector = openctem_tenable_connector_active | bool %}
+{% set signer_pub = openctem_feed_relay_sensor | bool or tenable_connector %}
+{% set tenable_deny_ranges = ([openctem_net_origin, openctem_net_data, openctem_net_tunnel, cloudflared_net_egress, openctem_net_egress_api, openctem_net_mail_submit, openctem_net_mail_egress, openctem_net_relay_egress, openctem_net_tenable_connector_egress] | map('regex_replace', '$', '.0/24') | list) + openctem_tenable_connector_deny_extra %}
 {% set console_service = rel.console_service | default(false) | bool %}
 {% set custom_migrate = openctem_custom_api_image | length > 0 and openctem_custom_api_migrate_command | length > 0 %}
 {# The console site: its own service (console_service) honours openctem_admin_site;
@@ -527,9 +530,9 @@ services:
 {% if openctem_sensor_feed_relay_origins | length > 0 %}
       SIGNER_FEED_ORIGINS: {{ (openctem_feed_relay_official_origins + openctem_sensor_feed_relay_origins) | join(',') | to_json }}
 {% endif %}
-{% if openctem_feed_relay_sensor | bool %}
+{% if signer_pub %}
       # The public key goes to signer-pub, which only this container writes
-      # and only the relay sensor mounts (read-only): the relay pins it, so a
+      # and only the sensors of this kit mount (read-only): the relay pins it, so a
       # compromised API cannot choose the key the relay trusts. Never mounted
       # into the API.
       SIGNER_PUBLISH_DIR: /var/lib/openctem-signer-pub
@@ -538,7 +541,7 @@ services:
       - signer-keys:/var/lib/openctem-signer/keys
       - signer-state:/var/lib/openctem-signer/state
       - signer-socket:/run/openctem-signer
-{% if openctem_feed_relay_sensor | bool %}
+{% if signer_pub %}
       - signer-pub:/var/lib/openctem-signer-pub
 {% endif %}
     healthcheck:
@@ -645,6 +648,93 @@ services:
           pids: 128
           memory: {{ openctem_feed_relay_sensor_mem }}
           cpus: "{{ openctem_feed_relay_sensor_cpus }}"
+    logging: *logging
+
+{% endif %}
+{% if tenable_connector %}
+  # --- Bundled Tenable.sc connector (docs/TENABLE-CONNECTOR.md) ------------------
+  # One-shot: registers the installer's single-use connector token (generated on
+  # this server, <secrets>/tenable-connector.env) for the installation's only
+  # organization. Exit 0 also when it is already registered, spent, or not
+  # applicable (no organization yet, or several): a notice on stderr. It prints
+  # "registered ..." when it registered a new token; the deploy then restarts the
+  # connector. Its output holds no secret, so it is kept in the container log.
+  tenable-connector-enrollment:
+    image: {{ img.api }}
+    entrypoint: ["/app/bootstrap-admin"]
+    command:
+      - connector-token
+      - -if-missing
+      - -optional
+      - -from-env
+      - TENABLE_CONNECTOR_ENROLLMENT_TOKEN
+      - -ttl
+      - 720h
+      - -name
+      - {{ openctem_tenable_connector_name }}
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: openctem_app
+      DB_MIGRATE_USER: openctem_migrator
+      DB_NAME: openctem
+      DB_SSLMODE: require
+    # DB_MIGRATE_PASSWORD, APP_ENCRYPTION_KEY; TENABLE_CONNECTOR_ENROLLMENT_TOKEN
+    env_file:
+      - {{ openctem_secrets_dir }}/bootstrap-admin.env
+      - {{ openctem_tenable_connector_env_file }}
+    depends_on:
+      db-grants:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+    networks: [data]
+    <<: *hardening
+    read_only: true
+    restart: "no"
+    logging: *logging
+
+  # The connector: idle until an organization picks "This platform". It holds no
+  # Tenable.sc key at rest (keys arrive sealed, per job). Its own outbound network:
+  # no route to postgres, redis, the api, the signer or the console (they are on
+  # networks it is not attached to), and it refuses a Tenable.sc address inside
+  # this install's own subnets. It reaches the platform at its public URL.
+  # Distroless image: no shell, so no healthcheck command.
+  tenable-connector:
+    image: {{ openctem_tenable_connector_image_ref }}
+    environment:
+      SENSOR_API_URL: {{ openctem_tenable_connector_api_url | to_json }}
+      SENSOR_NAME: {{ openctem_tenable_connector_name | to_json }}
+      SENSOR_JOB_SIGNING_KEYS_FILE: /etc/openctem/signer-pub/signer.pub
+      SENSOR_STATE_DIR: /var/lib/openctem/state
+      SENSOR_OUTBOX_DIR: /var/lib/openctem/outbox
+      TENABLE_SC_MANAGED: "1"
+      TENABLE_SC_DENY_RANGES: {{ tenable_deny_ranges | join(',') | to_json }}
+    # SENSOR_ENROLLMENT_TOKEN (single use; ignored once enrolled)
+    env_file:
+      - {{ openctem_tenable_connector_env_file }}
+    volumes:
+      # The connector's identity (state/) and outbox: back it up like a credential.
+      - tenable-connector-data:/var/lib/openctem
+      - signer-pub:/etc/openctem/signer-pub:ro
+    tmpfs:
+      - /tmp:size=64m
+    user: "65532:65532"
+    <<: *hardening
+    read_only: true
+    depends_on:
+      tenable-connector-enrollment:
+        condition: service_completed_successfully
+      signer:
+        condition: service_healthy
+    networks: [tenable_connector_egress]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          pids: {{ openctem_tenable_connector_pids }}
+          memory: {{ openctem_tenable_connector_mem }}
+          cpus: "{{ openctem_tenable_connector_cpus }}"
     logging: *logging
 
 {% endif %}
@@ -814,9 +904,14 @@ volumes:
   signer-state:
   signer-socket:
 {% endif %}
-{% if openctem_feed_relay_sensor | bool %}
+{% if signer_pub %}
   signer-pub:
+{% endif %}
+{% if openctem_feed_relay_sensor | bool %}
   relay-sensor-data:
+{% endif %}
+{% if tenable_connector %}
+  tenable-connector-data:
 {% endif %}
 
 networks:
@@ -849,6 +944,15 @@ networks:
     ipam:
       config:
         - subnet: {{ openctem_net_relay_egress }}.0/24
+{% endif %}
+{% if tenable_connector %}
+  # The bundled Tenable.sc connector's own outbound network (nothing else joins it).
+  tenable_connector_egress:
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"
+    ipam:
+      config:
+        - subnet: {{ openctem_net_tenable_connector_egress }}.0/24
 {% endif %}
 {% if openctem_mail_relay | bool %}
   # The mail relay's submission network (internal), created by its own stack

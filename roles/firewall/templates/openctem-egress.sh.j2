@@ -25,6 +25,13 @@ SOURCES=({{ ([openctem_net_egress_api ~ '.0/24'] + ([cloudflared_net_egress ~ '.
 # The feed relay sensor's network: after the rules above, only HTTPS (tcp/443)
 # to public addresses; every other port is dropped (it needs nothing else).
 HTTPS_ONLY=({{ (openctem_net_relay_egress ~ '.0/24') if openctem_feed_relay_sensor | default(false) | bool else '' }})
+# The bundled Tenable.sc connector's network (openctem_tenable_connector_enabled): it
+# must reach the organization's Tenable.sc, usually on a private address, so it is
+# NOT a source above. It may go anywhere except this install's own subnets,
+# loopback, link-local/metadata and the host itself (INPUT: DNS to the host's
+# resolvers only).
+CONNECTOR_SRC={{ (openctem_net_tenable_connector_egress ~ '.0/24') if openctem_tenable_connector_enabled | default(false) | bool else '' }}
+CONNECTOR_BLOCK=(0.0.0.0/8 127.0.0.0/8 169.254.0.0/16 {{ ([openctem_net_origin, openctem_net_data, openctem_net_tunnel, cloudflared_net_egress, openctem_net_egress_api, openctem_net_mail_submit, openctem_net_mail_egress, openctem_net_relay_egress] | map('regex_replace', '$', '.0/24') | join(' ')) }})
 # Operator-approved destinations: cidr|proto|port (port may be empty = any).
 ALLOW=({% for a in openctem_egress_allow %}'{{ a.cidr }}|{{ a.proto | default('tcp') }}|{{ a.port | default('') }}' {% endfor %})
 DNS_FROM_HOST={{ 'yes' if openctem_egress_allow_host_dns | bool else 'no' }}
@@ -85,6 +92,15 @@ restore_text() {
 		fi
 		echo "-A $FWD -s $src -j DROP"
 	done
+	if [ -n "$CONNECTOR_SRC" ]; then
+		echo "-A $FWD -s $CONNECTOR_SRC -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
+		for b in "${CONNECTOR_BLOCK[@]}"; do
+			if [ "$LOG_DROPS" = yes ]; then
+				echo "-A $FWD -s $CONNECTOR_SRC -d $b -j LOG --log-prefix \"OPENCTEM-EGRESS-DROP: \" --log-level 4 -m limit --limit $LOG_LIMIT"
+			fi
+			echo "-A $FWD -s $CONNECTOR_SRC -d $b -j DROP"
+		done
+	fi
 	allow_rules "$INP"
 	for src in "${SOURCES[@]}"; do
 		if [ "$LOG_DROPS" = yes ]; then
@@ -92,6 +108,13 @@ restore_text() {
 		fi
 		echo "-A $INP -s $src -j DROP"
 	done
+	if [ -n "$CONNECTOR_SRC" ]; then
+		echo "-A $INP -s $CONNECTOR_SRC -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
+		if [ "$LOG_DROPS" = yes ]; then
+			echo "-A $INP -s $CONNECTOR_SRC -j LOG --log-prefix \"OPENCTEM-EGRESS-IN-DROP: \" --log-level 4 -m limit --limit $LOG_LIMIT"
+		fi
+		echo "-A $INP -s $CONNECTOR_SRC -j DROP"
+	fi
 	echo COMMIT
 }
 
@@ -108,7 +131,7 @@ apply() {
 	restore_text | iptables-restore -w 10 --noflush
 	ensure_first DOCKER-USER "$FWD"
 	ensure_first INPUT "$INP"
-	echo "openctem-egress: applied for ${SOURCES[*]} (${#ALLOW[@]} approved destination(s))"
+	echo "openctem-egress: applied for ${SOURCES[*]}${CONNECTOR_SRC:+ $CONNECTOR_SRC (private networks allowed, subnets of the install blocked)} (${#ALLOW[@]} approved destination(s))"
 }
 
 remove() {

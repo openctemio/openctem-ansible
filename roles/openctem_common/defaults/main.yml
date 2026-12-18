@@ -90,6 +90,13 @@ openctem_mail_relay_ca_file: "{{ openctem_secrets_dir }}/mail_relay_ca/ca.crt"  
 openctem_feed_relay_sensor: false  # noqa: var-naming[no-role-prefix]
 openctem_net_relay_egress: 172.30.88  # noqa: var-naming[no-role-prefix]
 
+# Bundled Tenable.sc connector (roles/openctem, docs/TENABLE-CONNECTOR.md): its
+# own outbound network (nothing else joins it). The firewall role keeps it away
+# from every subnet of this install; the rest (the organization's Tenable.sc on
+# a private address, the public platform URL) stays reachable.
+openctem_tenable_connector_enabled: true  # noqa: var-naming[no-role-prefix]
+openctem_net_tenable_connector_egress: 172.30.89  # noqa: var-naming[no-role-prefix]
+
 # Outbound policy of the stack's containers (roles/firewall, docs/FIREWALL.md):
 #   open        no restriction beyond the networks (the API can reach any address)
 #   restricted  containers on the outbound networks cannot reach private,
