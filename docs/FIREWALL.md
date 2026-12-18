@@ -121,6 +121,13 @@ public addresses (and DNS through the host's resolvers) passes; every other
 port is dropped. The relay fetches only the signed feed origins (the signer
 signs, and the sensor fetches, only allowlisted origins).
 
+The bundled Tenable.sc connector (`openctem_tenable_connector_enabled`,
+[TENABLE-CONNECTOR.md](TENABLE-CONNECTOR.md)) has its own network,
+`tenable_connector_egress`. It must reach the organization's Tenable.sc, usually
+on a private address, so it is not held to public addresses: its traffic is
+dropped only toward the kit's own subnets, loopback, link-local and cloud
+metadata, and the host itself.
+
 Left open, the API can still be made to call an address on the operator's own
 network (a tenant-supplied webhook, identity-provider or template URL that
 slipped past the application's SSRF guard): the LAN, the cloud metadata address
@@ -207,6 +214,7 @@ destination, and not another private address, the host or the metadata address.
 | `data` | api, migrate, db-roles, postgres, redis | no (internal) |
 | `egress_api` | api | yes, outbound only, no container-to-container traffic |
 | `relay_egress` | relay-sensor (optional) | HTTPS (tcp/443) to public addresses only |
+| `tenable_connector_egress` | tenable-connector (default on) | anything except the kit's own subnets, loopback, link-local and the host; private LAN addresses allowed ([TENABLE-CONNECTOR.md](TENABLE-CONNECTOR.md)) |
 
 `cloudflared` can reach only the gateway. Postgres and Redis are reachable
 only from the API (TLS, passwords) and the one-shot migration jobs. The

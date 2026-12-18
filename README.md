@@ -14,7 +14,8 @@ keeps your site data outside this repository.
 - Scanning sensors are not installed here: they run elsewhere and connect to
   the platform through the same public URL. The one exception is the optional
   feed relay sensor ([docs/FEED-RELAY.md](docs/FEED-RELAY.md)), a separate
-  container that only brings the platform's signed feeds.
+  container that only brings the platform's signed feeds, and the bundled
+  Tenable.sc connector ([docs/TENABLE-CONNECTOR.md](docs/TENABLE-CONNECTOR.md)).
 
 ```mermaid
 flowchart LR
@@ -53,7 +54,7 @@ Detailed references: [Installation scenarios](docs/INSTALL-SCENARIOS.md) ·
 [Private registry](docs/CORPORATE-REGISTRY.md) ·
 [Deploy without Ansible](docs/DEPLOY-STANDALONE.md) ·
 [Cloudflare Tunnel and Access](docs/CLOUDFLARE-ACCESS.md) ·
-[Firewall](docs/FIREWALL.md) · [Mail relay](docs/MAIL-RELAY.md) · [Edge sensor](docs/EDGE-SENSOR.md) · [docs site page](docs/self-hosting-with-ansible.md).
+[Firewall](docs/FIREWALL.md) · [Mail relay](docs/MAIL-RELAY.md) · [Tenable.sc connector](docs/TENABLE-CONNECTOR.md) · [Edge sensor](docs/EDGE-SENSOR.md) · [docs site page](docs/self-hosting-with-ansible.md).
 
 Step-by-step guides on the documentation site (they cover the same ground with more
 context, for both ways of serving OpenCTEM):
@@ -323,6 +324,19 @@ ansible-playbook -i $INV playbooks/50-openctem.yml -K
 # On another host: run this on the platform server, paste what it prints on that host
 sudo openctem-relay-command
 ```
+
+### 3.8.3 Bundled Tenable.sc connector (on by default)
+
+The stage also installs one small connector container so an organization can
+pick **This platform** in its Tenable.sc integration dialog and install
+nothing itself. It is on by default because it does nothing until an
+organization picks it, holds no Tenable.sc keys at rest, and an installation
+with more than one organization never uses it. It runs on its own network with
+no route to the database, Redis, the API, the signer or the console, and goes
+out through the platform's public URL like the feed relay sensor. Turn it off
+with `openctem_tenable_connector_enabled: false`. **An organization created
+after the install: run the OpenCTEM stage again** (it registers the connector's
+token and restarts it). See [docs/TENABLE-CONNECTOR.md](docs/TENABLE-CONNECTOR.md).
 
 ### 3.9 Cloudflare
 

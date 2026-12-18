@@ -74,6 +74,15 @@
       ansible.builtin.import_tasks: signer.yml
       when: openctem_job_signer | bool
 
+    # The registration one-shot runs inside `up` (after migrations, before the
+    # connector). Only its own output after this moment decides a restart.
+    - name: Time before the stack starts (to read the registration one-shot's output)
+      ansible.builtin.command: date -u +%Y-%m-%dT%H:%M:%SZ
+      register: openctem_before_up
+      changed_when: false
+      check_mode: false
+      when: openctem_tenable_connector_active | bool
+
     - name: Pull the pinned images
       ansible.builtin.command:
         cmd: "{{ openctem_compose }} pull --quiet"
@@ -90,6 +99,31 @@
       register: openctem_up
       changed_when: "'Started' in openctem_up.stderr or 'Recreated' in openctem_up.stderr or 'Created' in openctem_up.stderr"
       when: not ansible_check_mode
+
+    # A connector that was already running keeps its start-up state: when the one-shot
+    # registered a NEW token (an organization created since, or a replaced token), restart
+    # it so it enrolls at once. "Not applicable" and "already registered" exit 0 and
+    # restart nothing. The log holds notices only, never the token.
+    - name: What the Tenable.sc connector registration said
+      ansible.builtin.command:
+        cmd: >-
+          {{ openctem_compose }} logs --no-color --no-log-prefix --since {{ openctem_before_up.stdout }}
+          tenable-connector-enrollment
+        chdir: "{{ openctem_root }}"
+      register: openctem_tenable_registration
+      changed_when: false
+      failed_when: false
+      when: openctem_tenable_connector_active | bool and not ansible_check_mode
+
+    - name: Restart the Tenable.sc connector so it enrolls at once (a new token was registered)
+      ansible.builtin.command:
+        cmd: "{{ openctem_compose }} restart tenable-connector"
+        chdir: "{{ openctem_root }}"
+      changed_when: true
+      when:
+        - openctem_tenable_connector_active | bool
+        - not ansible_check_mode
+        - "'registered the installer' in (openctem_tenable_registration.stdout | default(''))"
 
     # A config-only change (gateway sites) needs a gateway restart to apply.
     - name: Restart the gateway when its config changed

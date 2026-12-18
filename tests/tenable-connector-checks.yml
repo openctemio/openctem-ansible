@@ -1,0 +1,14 @@
+---
+# Runs only the bundled Tenable.sc connector checks of roles/openctem (tests/tenable-connector.sh).
+- name: Feed relay sensor settings checks
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/openctem_common/defaults/main.yml
+    - ../roles/openctem/defaults/main.yml
+    - ../versions.yml
+    - vars.yml
+  tasks:
+    - name: Checks
+      ansible.builtin.import_tasks: ../roles/openctem/tasks/tenable_connector_checks.yml

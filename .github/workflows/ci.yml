@@ -54,6 +54,8 @@ jobs:
         run: tests/feed-proxy.sh "$RUNNER_TEMP/feed-proxy"
       - name: Feed relay sensor (rendering, hardening, egress, relay command, release flag, validation)
         run: tests/feed-relay.sh "$RUNNER_TEMP/feed-relay"
+      - name: Bundled Tenable.sc connector (rendering, hardening, own network, deny ranges, token, validation)
+        run: tests/tenable-connector.sh "$RUNNER_TEMP/tenable-connector"
       - name: Private registry mirror (rendering, cosign against the mirror, validation)
         run: tests/registry-mirror.sh "$RUNNER_TEMP/registry-mirror"
       - name: Administrators' audit sink (preflight, off/file/https rendering, backup)
