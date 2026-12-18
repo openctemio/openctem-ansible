@@ -35,6 +35,18 @@
 #                          openctem_feed_no_proxy, <secrets>/feed_proxy_url); older APIs refuse to start
 #                          with them, so the preflight refuses the settings for a release without it.
 openctem_releases:
+  v0.33.1:
+    admin_plane: true
+    console_db_role: true
+    console_service: true
+    relay_tokens: true
+    admin_audit_sink_removed: true
+    feed_proxy: true
+    api: ghcr.io/openctemio/openctem-server@sha256:69a06d07de6fce563894ba7f116003c810ab4e3f63376c39544a681798bab9aa
+    web: ghcr.io/openctemio/openctem-web@sha256:b695d6bcdde4359a1394a1b4a37661b0b17b34dc5fd184e30b4170d7b1cd55bd
+    gateway: ghcr.io/openctemio/openctem-gateway@sha256:b2fc4a8c672eaa466a08962b974a1fc30605fcb726303dbe672a3e21489b2fe5
+    migrations: ghcr.io/openctemio/migrations@sha256:ca3fa279eefbacbc99251f4ef5e9b8eb599629c83b4fc24768e6ea9607983066
+    console: ghcr.io/openctemio/openctem-console@sha256:ffca01f1afbadd2d021620604c344f4b016dde9d2be1ec22b7336c4ff256b8b4
   v0.32.2:
     admin_plane: true
     console_db_role: true
