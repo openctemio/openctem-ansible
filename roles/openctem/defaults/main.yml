@@ -300,6 +300,11 @@ openctem_admin_port: 8443    # port mode; not 80, 443 or openctem_loopback_port
 # own bind (127.0.0.1). A published port is not filtered by the host firewall:
 # set a private or VPN address only, never a public one.
 openctem_admin_bind: ''
+# Loopback ingress with the console on its own host name: confirm that the
+# host's reverse proxy overwrites X-Forwarded-For with the client address for
+# that host (the gateway believes it from the proxy's address). Checked by
+# console_checks.yml.
+openctem_loopback_proxy_sets_xff: false
 # Client networks that may reach the console (gateway console site and API).
 # Default: private networks only. Behind Cloudflare the client is the visitor:
 # list your staff's egress ranges, or 0.0.0.0/0 and ::/0 when a Cloudflare

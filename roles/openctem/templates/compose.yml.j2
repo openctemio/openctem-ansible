@@ -340,6 +340,11 @@ services:
       SERVER_PORT: "8080"
       # X-Real-IP / X-Forwarded-For believed from the gateway and web only.
       SERVER_TRUSTED_PROXIES: {{ openctem_net_origin }}.10,{{ openctem_net_origin }}.11{% if console_service %},{{ openctem_net_origin }}.13{% endif %}
+{% if console_service %}
+      # Console API requests from the origin network only through the trusted
+      # gateway, web and console services.
+      ADMIN_DENY_PEER_CIDRS: {{ openctem_net_origin }}.0/24
+{% endif %}
 
 {% if admin_plane %}
       # The console API only on its own listener, on the API's fixed private
