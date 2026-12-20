@@ -99,4 +99,11 @@ no -e openctem_admin_site=host -e openctem_admin_host=admin.example.com:8443
 no -e openctem_ingress=loopback -e openctem_admin_host=admin.example.com   # host set, site is port
 no -e openctem_ingress=loopback -e openctem_admin_bind=not-an-ip
 no -e openctem_ingress=loopback -e '{"openctem_admin_allowed_cidrs":["10.0.0.0/8","bogus"]}'
+# Loopback ingress + console host name: the host proxy must pass the client address.
+no -e openctem_ingress=loopback -e openctem_admin_site=host -e openctem_admin_host=admin.example.com
+ok -e openctem_ingress=loopback -e openctem_admin_site=host -e openctem_admin_host=admin.example.com -e openctem_loopback_proxy_sets_xff=true
+ok -e openctem_ingress=loopback -e openctem_admin_site=host -e openctem_admin_host=admin.example.com -e '{"openctem_trusted_proxies":["192.0.2.10/32"]}'
+# The API refuses console requests from other services of the origin network.
+grep -q 'ADMIN_DENY_PEER_CIDRS: ' "$work/port/compose.yml"
+! grep -q 'ADMIN_DENY_PEER_CIDRS' "$work/legacy/compose.yml"
 echo "console tests passed"

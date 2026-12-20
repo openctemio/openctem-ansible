@@ -82,7 +82,9 @@ signer 128 MB): about 5.4 GB for containers. Change the `openctem_mem_*` and
 **Without Cloudflare (optional):** set `openctem_ingress: loopback`. The
 gateway then listens on `127.0.0.1:8080` (plain HTTP) for a TLS reverse proxy
 you run on the host (Caddy, nginx). You own TLS, client-address forwarding
-(the proxy must set `X-Forwarded-For`) and access control. For a proxy on
+(the proxy must overwrite `X-Forwarded-For` with the client address, also for
+the console host name: with `openctem_admin_site: host` the checks ask you to
+confirm it with `openctem_loopback_proxy_sets_xff: true`) and access control. For a proxy on
 another host, publish the port where it can reach it with
 `openctem_loopback_bind` and name that proxy in `openctem_trusted_proxies`:
 the port is plain HTTP, so the network is then the only thing in front of

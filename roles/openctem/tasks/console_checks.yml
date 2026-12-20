@@ -48,3 +48,22 @@
       publishes no port; with cloudflared use host or off), a port from 1 to 65535 that is not 80, 443 or
       openctem_loopback_port. Never publish the console through a tunnel without a zero-trust application.
   when: openctem_releases[openctem_version].console_service | default(false) | bool
+
+# Loopback ingress: the host's reverse proxy reaches the gateway from the
+# tunnel network's gateway address, which the gateway trusts to name the client
+# in X-Forwarded-For. A proxy that forwards the console host without that
+# header makes every visitor look like that private address, which the default
+# console allow-list admits.
+- name: The host proxy in front of a console host name passes the client address
+  ansible.builtin.assert:
+    that: openctem_loopback_proxy_sets_xff | default(false) | bool
+    fail_msg: >-
+      openctem_admin_site=host with openctem_ingress=loopback: the console host name reaches the gateway
+      through your host's reverse proxy. Make that proxy overwrite X-Forwarded-For with the client address
+      for the console host (README, "Without Cloudflare"), then confirm with openctem_loopback_proxy_sets_xff: true.
+      Or name the proxy in openctem_trusted_proxies, or narrow openctem_admin_allowed_cidrs to your own networks.
+  when:
+    - openctem_releases[openctem_version].console_service | default(false) | bool
+    - openctem_ingress == 'loopback'
+    - openctem_admin_site == 'host'
+    - openctem_trusted_proxies | length == 0
