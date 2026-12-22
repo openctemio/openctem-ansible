@@ -43,6 +43,7 @@ for n in ("port", "portbind", "host", "off"):
     assert con["image"].startswith("ghcr.io/openctemio/openctem-console@sha256:"), n
     e = con["environment"]
     assert e["ADMIN_API_URL"] == "http://api:8081" and e["BACKEND_API_URL"] == "http://api:8080", n
+    assert e["NEXT_PUBLIC_APP_URL"] == api["environment"]["APP_URL"], n
     assert e["SECURE_COOKIES"] == "true" and e["TRUST_PROXY_HEADERS"] == "true", n
     assert con["read_only"] is True and con["cap_drop"] == ["ALL"] and con["init"] is True, n
     assert "no-new-privileges:true" in con["security_opt"], n

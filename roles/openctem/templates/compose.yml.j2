@@ -202,6 +202,10 @@ services:
       ADMIN_API_URL: http://api:8081
       # The public API, for the instance brand (name, colours, logo).
       BACKEND_API_URL: http://api:8080
+      # The app's public origin (the API's APP_URL): the only address the
+      # console's SAML test sign-in may post to (v0.35.0). Older consoles
+      # ignore it.
+      NEXT_PUBLIC_APP_URL: https://{{ openctem_app_host }}
       SECURE_COOKIES: "true"
       TRUST_PROXY_HEADERS: "true"
     init: true
