@@ -40,7 +40,7 @@ assert t["user"] == "65532:65532" and "healthcheck" not in t and t["restart"] ==
 assert "ports" not in t
 lim = t["deploy"]["resources"]["limits"]
 assert lim["memory"] == "256m" and lim["cpus"] == "0.5" and lim["pids"] == 128, lim
-assert t["image"] == "ghcr.io/openctemio/connector-tenable:v0.3.0", t["image"]
+assert t["image"].startswith("ghcr.io/openctemio/connector-tenable:v0.4.0@sha256:"), t["image"]
 e = t["environment"]
 assert e["TENABLE_SC_MANAGED"] == "1" and e["SENSOR_API_URL"] == "https://ctem.example.com", e
 assert "SENSOR_CA_CERT_FILE" not in e and e["SENSOR_NAME"] == "platform-tenable-sc"
@@ -148,7 +148,7 @@ no -e '{"openctem_tenable_connector_deny_extra": ["192.0.2.1;rm"]}'
 no -e openctem_tenable_connector_deny_extra=192.0.2.1
 no -e openctem_net_tenable_connector_egress=172.30.88      # the relay's network
 no -e openctem_net_tenable_connector_egress=10.0.0.0
-no -e openctem_tenable_connector_image=ghcr.io/other/connector-tenable:v0.3.0
+no -e openctem_tenable_connector_image=ghcr.io/other/connector-tenable:v0.4.0
 # A release without the flag with the signer off still passes: nothing is installed there.
 ansible-playbook tests/tenable-connector-checks.yml -e openctem_job_signer=false >/dev/null 2>&1 || { echo "legacy release must pass" >&2; exit 1; }
 echo "tenable connector tests passed"

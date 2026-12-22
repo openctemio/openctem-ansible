@@ -38,6 +38,19 @@
 #                          openctem_feed_no_proxy, <secrets>/feed_proxy_url); older APIs refuse to start
 #                          with them, so the preflight refuses the settings for a release without it.
 openctem_releases:
+  v0.35.0:
+    admin_plane: true
+    console_db_role: true
+    console_service: true
+    relay_tokens: true
+    admin_audit_sink_removed: true
+    feed_proxy: true
+    connector_token: true
+    api: ghcr.io/openctemio/openctem-server@sha256:567c5a02ac77166de7e6ab8891dcf84dd5418c849d087e15af375b27286ddf76
+    web: ghcr.io/openctemio/openctem-web@sha256:aad30d3bbe512ce1b652686278f6743033b6e6cdbc59b96dd4d0a05b41d93407
+    gateway: ghcr.io/openctemio/openctem-gateway@sha256:00a5feda2b46e3f4fcdda5b76f919de917f9dc73f3b474ccf5fff0b7deacfca2
+    migrations: ghcr.io/openctemio/migrations@sha256:d92c259f275c407b3c7fe2c04d2670c470dbb7b5256d3421284ee0e584c12df6
+    console: ghcr.io/openctemio/openctem-console@sha256:7b4d0d335a5721782a7c64dea06e99daafdcbfa588211b22d0eb2e8315444f46
   v0.34.0:
     admin_plane: true
     console_db_role: true
@@ -536,6 +549,9 @@ openctem_releases:
 #     sensor: ghcr.io/openctemio/sensor@sha256:<64 hex>
 #     outbox: ghcr.io/openctemio/sensor@sha256:<64 hex>
 openctem_sensor_releases:
+  v0.44.0:
+    sensor: ghcr.io/openctemio/sensor@sha256:15e3f613b80a1af8dd98fc666b826b4a3dbebedc5f07cbec7f11732368333110
+    outbox: ghcr.io/openctemio/sensor@sha256:0c4310cddf0f0f14d5867e6947b633a68cab292a5919519a8f008873fb023d75
   v0.43.2:
     sensor: ghcr.io/openctemio/sensor@sha256:6398939f0c9a9e766fb7a5ac796400d6cdf7bd2fd99f5dd0eda95fe9a3e81d81
     outbox: ghcr.io/openctemio/sensor@sha256:02b64ef98e82f7602595b0ed88f6c2697944e2d8556a930277457d1d2b98544d
@@ -547,15 +563,15 @@ openctem_sensor_releases:
 # The sensor's relay profile image (binary only, no tool), by digest. Checked
 # against the sensor release workflow's keyless signature at this tag before it
 # is pulled. Bump with the sensor release (docs/FEED-RELAY.md, "Upgrade").
-openctem_sensor_relay_version: v0.43.2
-openctem_sensor_relay_image: ghcr.io/openctemio/sensor:v0.43.2-relay@sha256:7ba5de9c513a47e0f10ad034799e5a35507f962fdcd3882ba6f61aafa9933668
+openctem_sensor_relay_version: v0.44.0
+openctem_sensor_relay_image: ghcr.io/openctemio/sensor:v0.44.0-relay@sha256:5d87a7d823ffea498b453f2067c778f6b4d549916416649c86dc541e246c1008
 
 # --- Bundled Tenable.sc connector (openctem_tenable_connector_enabled) --------------
 # Managed mode ships in v0.3.0. Checked against the connector's release workflow
 # (images.yml) keyless signature at this tag before it is pulled. Add `@sha256:<digest>`
 # after the tag once the release is published (the checks accept either form).
-openctem_tenable_connector_version: v0.3.0
-openctem_tenable_connector_image: ghcr.io/openctemio/connector-tenable:v0.3.0
+openctem_tenable_connector_version: v0.4.0
+openctem_tenable_connector_image: ghcr.io/openctemio/connector-tenable:v0.4.0@sha256:bafb372c3782c84653fa4257984a0522043bf46c1f636de7f134943480ced1cc
 
 # cosign runs from its own image, pinned by digest.
 openctem_cosign_image: ghcr.io/sigstore/cosign/cosign:v3.1.3@sha256:9e5c2f2edc34351160407ca3416c61855bdf9403c3c5936e0f0be7fc261611b8
