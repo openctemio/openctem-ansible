@@ -7,6 +7,13 @@
 {% set tenable_deny_ranges = ([openctem_net_origin, openctem_net_data, openctem_net_tunnel, cloudflared_net_egress, openctem_net_egress_api, openctem_net_mail_submit, openctem_net_mail_egress, openctem_net_relay_egress, openctem_net_tenable_connector_egress] | map('regex_replace', '$', '.0/24') | list) + openctem_tenable_connector_deny_extra %}
 {% set console_service = rel.console_service | default(false) | bool %}
 {% set custom_migrate = openctem_custom_api_image | length > 0 and openctem_custom_api_migrate_command | length > 0 %}
+{# The Health page's settings, known to releases from v0.12.0 on (their gateway
+   answers on port 2020). A value in openctem_api_env wins. #}
+{% set system_env = {
+     'SYSTEM_WEB_HEALTH_URL': 'http://web:3000/api/health',
+     'SYSTEM_GATEWAY_HEALTH_URL': 'http://gateway:2020/health',
+     'SYSTEM_BACKUP_STATUS_FILE': '/backup-status/openctem_backup.prom',
+   } if openctem_version | regex_replace('^v', '') is version('0.12.0', '>=') else {} %}
 {# The console site: its own service (console_service) honours openctem_admin_site;
    older admin_plane releases keep the host-name-only behaviour. #}
 {% if console_service %}
@@ -409,6 +416,12 @@ services:
       # The relay is on a private address: the API's outbound guard must allow exactly that one address.
       OPENCTEM_HTTPSEC_ALLOW_PRIVATE_CIDRS: {{ (((openctem_api_env.OPENCTEM_HTTPSEC_ALLOW_PRIVATE_CIDRS | default('')).split(',') | map('trim') | select | list) + [openctem_net_mail_submit ~ '.10/32']) | unique | join(',') | to_json }}
 {% endif %}
+{% if system_env %}
+      # What the platform console's Health page asks and reads.
+{% for key, value in system_env | dictsort if key not in openctem_api_env %}
+      {{ key }}: {{ value }}
+{% endfor %}
+{% endif %}
 {% for key, value in openctem_api_env | dictsort %}
 {% if not (openctem_mail_relay | bool and key == 'OPENCTEM_HTTPSEC_ALLOW_PRIVATE_CIDRS') %}
       {{ key }}: {{ value | string | to_json }}
@@ -462,6 +475,9 @@ services:
       - datastore-tls:/datastore-tls:ro
       - api-data:/app/data
       - api-tmp:/tmp
+{% if system_env %}
+      - {{ openctem_backup_status_dir }}:/backup-status:ro
+{% endif %}
 {% if openctem_admin_audit_sink == 'file' and (not (openctem_releases[openctem_version].admin_audit_sink_removed | default(false) | bool) or openctem_admin_audit_sink_provided | bool) %}
       - {{ openctem_admin_audit_sink_dir }}:{{ openctem_admin_audit_sink_container_dir }}
 {% endif %}

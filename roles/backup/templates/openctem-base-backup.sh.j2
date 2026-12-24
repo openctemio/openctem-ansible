@@ -24,8 +24,18 @@ pg="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter
 start="$(date -u +%Y%m%dT%H%M%SZ)"
 dir="$WORK/base-$start"
 mkdir -p "$WORK"; mkdir -m 0700 "$dir"
-trap 'echo 1 > "$BSTATE/base_last_exit"; wlog "FAILED"; rm -rf -- "$dir"; [ "$PRUNE" != yes ] || rc purge "$REMOTE/base/$start" > /dev/null 2>&1 || true' ERR
-trap 'rm -rf -- "$dir"' EXIT
+# On exit, not with an ERR trap: that one does not run when a command fails inside
+# a function (rc), and a refused upload would count as a good run.
+complete=no
+cleanup() {
+	local code=$?
+	rm -rf -- "$dir"
+	[ "$code" != 0 ] && [ "$complete" = no ] || return 0
+	echo 1 > "$BSTATE/base_last_exit"
+	wlog "FAILED"
+	[ "$PRUNE" != yes ] || rc purge "$REMOTE/base/$start" > /dev/null 2>&1 || true
+}
+trap cleanup EXIT
 
 wlog "pg_basebackup"
 docker exec "$pg" pg_basebackup -U postgres -D - -Ft -X fetch --checkpoint=fast --no-password | gzip -c > "$dir/base.tar.gz"
@@ -49,7 +59,7 @@ rc copyto "/work/base-$start/meta.json" "$REMOTE/base/$start/meta.json"
 date +%s > "$BSTATE/base_last_success"
 echo 0 > "$BSTATE/base_last_exit"
 wlog "OK base backup $start (WAL from $start_wal)"
-trap - ERR
+complete=yes
 
 # --- Retention ---------------------------------------------------------------------
 if [ "$PRUNE" != yes ]; then

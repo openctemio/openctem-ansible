@@ -216,6 +216,13 @@
       backup_signing_allowed_signers: openctem-backup {{ (backup_signing_pub.content | b64decode).split()[:2] | join(' ') }}
   when: not ansible_check_mode
 
+# An installation that has backups already: its console need not wait for the next run.
+- name: Backup status for the platform console
+  ansible.builtin.command: /usr/local/sbin/openctem-backup --status
+  register: backup_status
+  changed_when: "'CHANGED' in backup_status.stdout"
+  when: not ansible_check_mode
+
 - name: Run a backup now (-e backup_run_now=true)
   ansible.builtin.systemd_service:
     name: openctem-backup.service

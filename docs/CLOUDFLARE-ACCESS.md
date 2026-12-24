@@ -264,8 +264,11 @@ curl -m 5 http://HOST_ADDRESS:80/ ; curl -m 5 -k https://HOST_ADDRESS:443/   # c
 
 The host's monitor (`playbooks/60-monitoring.yml`) repeats the first and the
 sensor checks every five minutes and alerts when Access stops challenging the
-console, when the sensor path stops reaching the API, or when the API sees an
-internal address instead of the visitor's.
+application or the platform console's host, when the sensor path stops reaching the API, or when the API sees an
+internal address instead of the visitor's. If you left the application public on
+purpose and put only the platform console behind Access, set
+`monitoring_app_behind_proxy: false`: the monitor then checks that the
+application answers, and still that the console is challenged.
 
 ## Rollback
 

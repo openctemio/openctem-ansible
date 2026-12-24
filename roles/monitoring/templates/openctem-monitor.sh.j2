@@ -3,11 +3,15 @@
 # Host monitor (systemd timer). Checks container health and routing
 # (openctem-verify), disk usage, backup freshness, and - from outside, through
 # Cloudflare - the tunnel path, the edge certificate, that Access guards the
-# console, that the bypassed sensor path still reaches the API, and that the
+# platform console's host and the application (or, for an application that is
+# public on purpose, that it answers), that the bypassed sensor path still reaches the API, and that the
 # API sees the visitor's address there (not the tunnel connector's). Alerts go
-# to journald (tag openctem-monitor) and, when configured, to a webhook. Exits 1 while any alert is active.
+# to journald (tag openctem-monitor) and, when configured, to a webhook. Exits 1
+# while any alert is active.
 set -uo pipefail
 APP='{{ openctem_app_host }}'
+ADMIN='{{ openctem_admin_host | default('') }}'
+APP_PROTECTED='{{ 'yes' if monitoring_app_behind_proxy | bool else 'no' }}'
 DISK_WARN='{{ monitoring_disk_warn_percent | int }}'
 BACKUP_MAX_AGE=$(( {{ monitoring_backup_max_age_hours | int }} * 3600 ))
 CERT_WARN=$(( {{ monitoring_cert_warn_days | int }} * 86400 ))
@@ -25,14 +29,20 @@ ENVF=/etc/openctem/monitor.env
 mkdir -p "$MSTATE"; chmod 0700 "$MSTATE"
 
 alerts=()
-alert() { alerts+=("$*"); logger -t openctem-monitor -p user.warning -- "ALERT $*"; }
+keys=()
+# alert <key> <text>: the key names the fault without its changing figures; it
+# decides whether an alert is new.
+alert() { keys+=("$1"); alerts+=("$2"); logger -t openctem-monitor -p user.warning -- "ALERT $2"; }
 info() { logger -t openctem-monitor -p user.info -- "$*"; }
 
 # 1. Stack: health, published ports, routing on both host names.
 if [ -x /usr/local/sbin/openctem-verify ]; then
 	out="$(/usr/local/sbin/openctem-verify 2>&1)" || true
 	while IFS= read -r l; do
-		case "$l" in FAIL*) alert "stack: ${l#FAIL }" ;; esac
+		case "$l" in FAIL*) ;; *) continue ;; esac
+		# "service api exited none", "host:80/login -> 502 (want ...)", "... after 940s (...)"
+		key="$(sed -E 's/^(FAIL service [^ ]+) .*/\1/; s/ -> .*//; s/ after [0-9]+s.*//' <<< "$l")"
+		alert "stack $key" "stack: ${l#FAIL }"
 	done <<< "$out"
 fi
 
@@ -40,15 +50,15 @@ fi
 for m in / /var/lib/docker; do
 	[ -d "$m" ] || continue
 	use="$(df -P "$m" | awk 'NR==2 { sub(/%/, "", $5); print $5 }')"
-	[ -n "$use" ] && [ "$use" -ge "$DISK_WARN" ] && alert "disk $m at ${use}% (warn ${DISK_WARN}%)"
+	[ -n "$use" ] && [ "$use" -ge "$DISK_WARN" ] && alert "disk $m" "disk $m at ${use}% (warn ${DISK_WARN}%)"
 done
 
 # 3. Backups (when installed).
 if [ -f /etc/systemd/system/openctem-backup.service ]; then
 	last="$(cat "$BSTATE/last_success" 2> /dev/null || echo 0)"
 	age=$(( $(date +%s) - last ))
-	[ "$age" -gt "$BACKUP_MAX_AGE" ] && alert "last successful backup $(( age / 3600 ))h ago"
-	[ "$(cat "$BSTATE/last_exit" 2> /dev/null || echo 0)" != 0 ] && alert "last backup run failed (journalctl -u openctem-backup)"
+	[ "$age" -gt "$BACKUP_MAX_AGE" ] && alert backup-age "last successful backup $(( age / 3600 ))h ago"
+	[ "$(cat "$BSTATE/last_exit" 2> /dev/null || echo 0)" != 0 ] && alert backup-failed "last backup run failed (journalctl -u openctem-backup)"
 fi
 
 # 3a. Continuous archiving (when the backup role installed it): the oldest
@@ -58,24 +68,24 @@ if [ -f /etc/systemd/system/openctem-wal-ship.timer ]; then
 	now="$(date +%s)"
 	oldest="$(find "$WAL_SPOOL" -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9A-F]{24}' -printf '%T@\n' 2> /dev/null | sort -n | head -n 1 | cut -d. -f1)"
 	if [ -n "$oldest" ] && [ $(( now - oldest )) -gt "$WAL_LAG" ]; then
-		alert "WAL archive lag: the oldest segment waiting for upload is $(( (now - oldest) / 60 )) min old (limit $(( WAL_LAG / 60 )) min; journalctl -u openctem-wal-ship)"
+		alert wal-lag "WAL archive lag: the oldest segment waiting for upload is $(( (now - oldest) / 60 )) min old (limit $(( WAL_LAG / 60 )) min; journalctl -u openctem-wal-ship)"
 	fi
 	mb="$(du -sm "$WAL_SPOOL" 2> /dev/null | cut -f1)"
-	[ -n "$mb" ] && [ "$mb" -gt "$WAL_SPOOL_MAX_MB" ] && alert "WAL spool holds ${mb} MB (limit ${WAL_SPOOL_MAX_MB} MB): uploads are not keeping up"
-	[ "$(cat "$BSTATE/wal_last_exit" 2> /dev/null || echo 0)" != 0 ] && alert "last WAL upload failed (journalctl -u openctem-wal-ship)"
+	[ -n "$mb" ] && [ "$mb" -gt "$WAL_SPOOL_MAX_MB" ] && alert wal-spool "WAL spool holds ${mb} MB (limit ${WAL_SPOOL_MAX_MB} MB): uploads are not keeping up"
+	[ "$(cat "$BSTATE/wal_last_exit" 2> /dev/null || echo 0)" != 0 ] && alert wal-upload "last WAL upload failed (journalctl -u openctem-wal-ship)"
 	pg="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=postgres 2> /dev/null | head -n 1)"
 	if [ -n "$pg" ]; then
 		failing="$(docker exec "$pg" psql -U postgres -d postgres -qtAX -c "SELECT coalesce(last_failed_time > coalesce(last_archived_time, '-infinity'), false) FROM pg_stat_archiver" 2> /dev/null || true)"
-		[ "$failing" = t ] && alert "Postgres archive_command is failing (disk full or spool not writable; docker logs of the postgres container)"
+		[ "$failing" = t ] && alert wal-archive-command "Postgres archive_command is failing (disk full or spool not writable; docker logs of the postgres container)"
 	fi
 	base="$(cat "$BSTATE/base_last_success" 2> /dev/null || echo 0)"
 	if [ "$base" = 0 ]; then
 		# No base backup yet: expected right after enabling, an alert after a day.
-		[ -n "$(find /etc/systemd/system/openctem-base-backup.timer -mmin +1440 2> /dev/null)" ] && alert "no base backup exists yet: point-in-time recovery is impossible (systemctl start openctem-base-backup)"
+		[ -n "$(find /etc/systemd/system/openctem-base-backup.timer -mmin +1440 2> /dev/null)" ] && alert base-missing "no base backup exists yet: point-in-time recovery is impossible (systemctl start openctem-base-backup)"
 	elif [ $(( now - base )) -gt "$BASE_MAX_AGE" ]; then
-		alert "last base backup $(( (now - base) / 86400 )) days ago (limit $(( BASE_MAX_AGE / 86400 )))"
+		alert base-age "last base backup $(( (now - base) / 86400 )) days ago (limit $(( BASE_MAX_AGE / 86400 )))"
 	fi
-	[ "$(cat "$BSTATE/base_last_exit" 2> /dev/null || echo 0)" != 0 ] && alert "last base backup failed (journalctl -u openctem-base-backup)"
+	[ "$(cat "$BSTATE/base_last_exit" 2> /dev/null || echo 0)" != 0 ] && alert base-failed "last base backup failed (journalctl -u openctem-base-backup)"
 fi
 
 # 3b. Outbound policy of the stack's containers (when the firewall role installed it).
@@ -83,7 +93,7 @@ if [ -f /etc/systemd/system/openctem-egress.service ]; then
 	for p in "DOCKER-USER OPENCTEM-EGRESS" "INPUT OPENCTEM-EGRESS-IN"; do
 		# shellcheck disable=SC2086
 		set -- $p
-		iptables -w 10 -C "$1" -j "$2" 2> /dev/null || alert "egress policy: $2 is not active in $1 (systemctl restart openctem-egress)"
+		iptables -w 10 -C "$1" -j "$2" 2> /dev/null || alert "egress $2" "egress policy: $2 is not active in $1 (systemctl restart openctem-egress)"
 	done
 fi
 
@@ -101,9 +111,9 @@ if command -v aide > /dev/null 2>&1 && [ -f /var/lib/aide/aide.db ] && [ -f "$ai
 	changed="$(printf '%s\n' "$aide_out" |
 		awk '/^[[:space:]]+(Added|Removed|Changed) entries:/ { total += $NF } END { print total + 0 }')"
 	if [ "$changed" -gt 0 ]; then
-		alert "AIDE: file integrity changes detected ($changed entries; aide --config=$aide_conf --check for details)"
+		alert aide-changes "AIDE: file integrity changes detected ($changed entries; aide --config=$aide_conf --check for details)"
 	elif [ "$aide_rc" -ge 14 ]; then
-		alert "AIDE: check failed with status $aide_rc (aide --config=$aide_conf --check)"
+		alert aide-failed "AIDE: check failed with status $aide_rc (aide --config=$aide_conf --check)"
 	fi
 fi
 {% endraw %}
@@ -111,14 +121,33 @@ fi
 {% raw %}
 
 # 4. From outside, through Cloudflare.
-# challenged <path>: Access must stop an anonymous request (302 to the team
-# login or 401/403); a 200 means the path is open without Access.
+ask() { curl -sS -A "openctem-monitor" -o /dev/null -m 15 -w '%{http_code} %{redirect_url}' "$1" 2> /dev/null; }
+# challenged <host> <path> [hint]: Access must stop an anonymous request (302 to
+# the team login or 401/403); a 200 means the path is open without Access.
 challenged() {
 	local r
-	r="$(curl -sS -A "openctem-monitor" -o /dev/null -m 15 -w '%{http_code} %{redirect_url}' "https://$APP$1" 2> /dev/null)"
+	r="$(ask "https://$1$2")"
 	case "$r" in
 	302\ *cloudflareaccess.com*|401\ *|403\ *) ;;
-	*) alert "https://$APP$1 answered '$r' without a Cloudflare Access challenge" ;;
+	*) alert "challenge $1$2" "https://$1$2 answered '$r' without a Cloudflare Access challenge${3:-}" ;;
+	esac
+}
+# public_app: an application that is public on purpose answers by itself: the
+# sign-in page (or a redirect inside the application), and the API asks for a session.
+public_app() {
+	local r
+	r="$(ask "https://$APP/login")"
+	case "$r" in
+	2??\ *|30?\ "https://$APP/"*) ;;
+	*cloudflareaccess.com*)
+		alert "public $APP" "https://$APP is behind Cloudflare Access, but monitoring_app_behind_proxy is false: set it to true so that the challenge is checked"
+		return 0 ;;
+	*) alert "public $APP/login" "https://$APP/login answered '$r' (want the sign-in page)" ;;
+	esac
+	r="$(ask "https://$APP/api/v1/me")"
+	case "$r" in
+	401\ *) ;;
+	*) alert "public $APP/api/v1/me" "https://$APP/api/v1/me answered '$r' (want 401 from the API)" ;;
 	esac
 }
 # internal_ip <ip>: private, loopback, link-local, shared (CGNAT) or ULA.
@@ -143,91 +172,128 @@ client_address() {
 	sleep 2
 	line="$(docker logs --since 5m "$api" 2>&1 | grep -F "\"request_id\":\"$rid\"" | tail -n 1)"
 	if [ -z "$line" ]; then
-		alert "client address: the tunnelled probe (request id $rid) is not in the API log"
+		alert client-address-log "client address: the tunnelled probe (request id $rid) is not in the API log"
 		return 0
 	fi
 	ip="$(sed -n 's/.*"client_ip":"\([^"]*\)".*/\1/p' <<< "$line")"
 	if [ -z "$ip" ]; then
-		alert "client address: the API log has no client_ip field (API older than the pinned release that records it)"
+		alert client-address-field "client address: the API log has no client_ip field (API older than the pinned release that records it)"
 	elif internal_ip "$ip"; then
-		alert "client address: the API sees tunnelled requests as $ip, an internal address; audit addresses and per-address limits are wrong (README, Troubleshooting: client address)"
+		alert client-address-internal "client address: the API sees tunnelled requests as $ip, an internal address; audit addresses and per-address limits are wrong (README, Troubleshooting: client address)"
 	fi
 }
 if [ "$EXTERNAL" = yes ]; then
-	challenged /
-	challenged /api/v1/me
+	# The platform console's own host is never public.
+	if [ -n "$ADMIN" ]; then
+		challenged "$ADMIN" /
+		challenged "$ADMIN" /login
+	fi
+	if [ "$APP_PROTECTED" = yes ]; then
+		hint=" (public on purpose? then set monitoring_app_behind_proxy: false)"
+		challenged "$APP" / "$hint"
+		challenged "$APP" /api/v1/me "$hint"
+	else
+		public_app
+	fi
 	# Bypassed machine path: reaches the API (401 = no sensor key), not Access.
 	code="$(curl -sS -A "openctem-monitor" -o /dev/null -m 15 -w '%{http_code}' "https://$APP/api/v2/sensor/hello" 2> /dev/null)"
-	[ "$code" = 401 ] || alert "sensor path https://$APP/api/v2/sensor/hello answered ${code:-nothing} (want 401: tunnel down, or Access bypass missing)"
+	[ "$code" = 401 ] || alert sensor-path "sensor path https://$APP/api/v2/sensor/hello answered ${code:-nothing} (want 401: tunnel down, or Access bypass missing)"
 	client_address
 	if ! echo | openssl s_client -connect "$APP:443" -servername "$APP" 2> /dev/null | openssl x509 -noout -checkend "$CERT_WARN" > /dev/null 2>&1; then
-		alert "edge certificate of $APP expires within $(( CERT_WARN / 86400 )) days or could not be read"
+		alert edge-certificate "edge certificate of $APP expires within $(( CERT_WARN / 86400 )) days or could not be read"
 	fi
 fi
 
-# 5. Notify on change (and repeat every $REPEAT s while active).
-digest="$(printf '%s\n' "${alerts[@]:-}" | sha256sum | cut -d' ' -f1)"
-prev="$(cat "$MSTATE/digest" 2> /dev/null || true)"
-sent="$(cat "$MSTATE/sent_at" 2> /dev/null || echo 0)"
-now="$(date +%s)"
-if [ "${#alerts[@]}" -eq 0 ]; then
-	[ -n "$prev" ] && [ "$prev" != none ] && info "all checks pass again"
-	echo none > "$MSTATE/digest"
-	# Dead-man's-switch: signal that monitoring is alive.
-	DMF=/etc/openctem/monitor-deadman.env
-	if [ -r "$DMF" ]; then
-		DEADMAN_URL=""
-		# shellcheck disable=SC1090
-		. "$DMF"
-		[ -n "$DEADMAN_URL" ] && curl -sS -m 10 -o /dev/null "$DEADMAN_URL" 2>/dev/null || true
+# 5. Tell the outside that the monitor runs, then tell people.
+# send_request <url> [curl options]: true only for a 2xx answer. The URLs are
+# credentials: they go to curl as a config on stdin, never on the command line
+# (visible in /proc).
+send_request() {
+	local url="$1" code
+	shift
+	# A line break would add curl config lines: refuse such a URL.
+	case $url in
+	*$'\n'* | *$'\r'*) logger -t openctem-monitor -p user.err -- "a notification URL has a line break, not used"; return 1 ;;
+	esac
+	url=${url//\\/\\\\}
+	url=${url//\"/\\\"}
+	code="$(printf 'url = "%s"\n' "$url" |
+		curl -sS -K - -A "openctem-monitor" -m 10 -o /dev/null -w '%{http_code}' "$@" 2> /dev/null)"
+	case "$code" in 2??) return 0 ;; *) return 1 ;; esac
+}
+
+# Heartbeat (dead-man's-switch): every run that got this far, also while an
+# alert stands. It says that the monitor works, not that all is well.
+DMF=/etc/openctem/monitor-deadman.env
+if [ -r "$DMF" ]; then
+	DEADMAN_URL=""
+	# shellcheck disable=SC1090
+	. "$DMF"
+	if [ -n "$DEADMAN_URL" ]; then
+		send_request "$DEADMAN_URL" || logger -t openctem-monitor -p user.err -- "heartbeat delivery failed"
 	fi
+fi
+
+if [ "${#alerts[@]}" -eq 0 ]; then
+	[ -e "$MSTATE/alerting" ] && info "all checks pass again"
+	rm -f "$MSTATE/alerting" "$MSTATE/sent-webhook" "$MSTATE/sent-email"
 	exit 0
 fi
-if [ "$digest" != "$prev" ] || [ $(( now - sent )) -ge "$REPEAT" ]; then
-	echo "$digest" > "$MSTATE/digest"
-	echo "$now" > "$MSTATE/sent_at"
-	WEBHOOK_URL=""
-	# shellcheck disable=SC1090
-	[ -r "$ENVF" ] && . "$ENVF"
-	if [ -n "$WEBHOOK_URL" ]; then
-		# The URL is a credential: it goes to curl as a config on stdin, never
-		# on the command line (visible in /proc). The body is a temp file
-		# because stdin carries the config.
+: > "$MSTATE/alerting"
+
+# Each channel is told when the set of alerts changes and every $REPEAT s while
+# it stands. The set is the alerts' keys, so a figure that moves is no news. A
+# channel counts as told only after it took the message: a failed one is tried
+# again on the next run, alone.
+now="$(date +%s)"
+digest="$(printf '%s\n' "${keys[@]}" | sort -u | sha256sum | cut -d' ' -f1)"
+due() { # due <channel>
+	local d="" t=0
+	[ -r "$MSTATE/sent-$1" ] && read -r d t < "$MSTATE/sent-$1"
+	# now < t: the clock was set back.
+	[ "$d" != "$digest" ] || [ "$now" -lt "$t" ] || [ $(( now - t )) -ge "$REPEAT" ]
+}
+told() { echo "$digest $now" > "$MSTATE/sent-$1"; }
+destination=no
+
+WEBHOOK_URL=""
+# shellcheck disable=SC1090
+[ -r "$ENVF" ] && . "$ENVF"
+if [ -n "$WEBHOOK_URL" ]; then
+	destination=yes
+	if due webhook; then
+		# A temp file, because stdin carries curl's config.
 		body=$(mktemp "$MSTATE/body.XXXXXX")
 		printf '%s\n' "$(hostname): ${#alerts[@]} OpenCTEM alert(s)" "${alerts[@]}" |
 			python3 -c 'import json,sys; print(json.dumps({"text": sys.stdin.read()}))' > "$body"
-		# A line break would add curl config lines: refuse such a URL.
-		case $WEBHOOK_URL in
-		*$'\n'* | *$'\r'*) logger -t openctem-monitor -p user.err -- "webhook URL has a line break, not sent"; exit 1 ;;
-		esac
-		url=${WEBHOOK_URL//\\/\\\\}
-		url=${url//\"/\\\"}
-		printf 'url = "%s"\n' "$url" |
-			curl -sS -K - -A "openctem-monitor" -m 10 -o /dev/null -H 'Content-Type: application/json' --data-binary @"$body" ||
-			logger -t openctem-monitor -p user.err -- "webhook delivery failed"
+		if send_request "$WEBHOOK_URL" -H 'Content-Type: application/json' --data-binary @"$body"; then
+			told webhook
+		else
+			logger -t openctem-monitor -p user.err -- "webhook delivery failed, next try on the next run"
+		fi
 		rm -f "$body"
 	fi
-	# Email notification (second channel).
-	EMAILF=/etc/openctem/monitor-email.env
-	if [ -r "$EMAILF" ]; then
-		EMAIL_TO="" EMAIL_FROM=""
-		# shellcheck disable=SC1090
-		. "$EMAILF"
-		if [ -n "$EMAIL_TO" ]; then
-			printf 'Subject: OpenCTEM: %d alert(s) on %s\nFrom: %s\nTo: %s\n\n%s\n' \
+fi
+
+# Email notification (second channel).
+EMAILF=/etc/openctem/monitor-email.env
+if [ -r "$EMAILF" ]; then
+	EMAIL_TO="" EMAIL_FROM=""
+	# shellcheck disable=SC1090
+	. "$EMAILF"
+	if [ -n "$EMAIL_TO" ]; then
+		destination=yes
+		if due email; then
+			if printf 'Subject: OpenCTEM: %d alert(s) on %s\nFrom: %s\nTo: %s\n\n%s\n' \
 				"${#alerts[@]}" "$(hostname)" "$EMAIL_FROM" "$EMAIL_TO" \
-				"$(printf '%s\n' "${alerts[@]}")" | sendmail -t 2>/dev/null ||
-				logger -t openctem-monitor -p user.err -- "email delivery failed"
+				"$(printf '%s\n' "${alerts[@]}")" | sendmail -t 2> /dev/null; then
+				told email
+			else
+				logger -t openctem-monitor -p user.err -- "email delivery failed, next try on the next run"
+			fi
 		fi
 	fi
-	# Dead-man's-switch: signal that monitoring is alive (even when alerting).
-	DMF=/etc/openctem/monitor-deadman.env
-	if [ -r "$DMF" ]; then
-		DEADMAN_URL=""
-		# shellcheck disable=SC1090
-		. "$DMF"
-		[ -n "$DEADMAN_URL" ] && curl -sS -m 10 -o /dev/null "$DEADMAN_URL" 2>/dev/null || true
-	fi
 fi
+[ "$destination" = yes ] || info "no destination set for alerts: nobody was told"
 exit 1
 {% endraw %}

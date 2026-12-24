@@ -52,6 +52,11 @@ openctem_wal_archive: false  # noqa: var-naming[no-role-prefix]
 openctem_wal_spool_dir: /var/lib/openctem-wal-spool  # noqa: var-naming[no-role-prefix]
 openctem_wal_archive_timeout: 300  # noqa: var-naming[no-role-prefix]
 
+# Backup status for the platform console's Health page: the backup role's script
+# writes the result and the time of the last good run here (two figures, nothing
+# else) and the API reads it (mounted read-only).
+openctem_backup_status_dir: "{{ openctem_root }}/backup-status"  # noqa: var-naming[no-role-prefix]
+
 openctem_net_origin: 172.30.80  # noqa: var-naming[no-role-prefix]
 openctem_net_data: 172.30.82  # noqa: var-naming[no-role-prefix]
 

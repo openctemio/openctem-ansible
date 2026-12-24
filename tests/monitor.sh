@@ -1,0 +1,244 @@
+#!/usr/bin/env bash
+# The host monitor and the destination warning of openctem-verify, on the
+# rendered scripts with stub commands and a set clock (no daemon, no network,
+# no host touched): which addresses must answer with the access proxy's
+# challenge, the heartbeat on every run, and when a message is sent.
+# Needs ansible-core.
+#   tests/monitor.sh [workdir]
+set -euo pipefail
+kit="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+work="${1:-$(mktemp -d)}"
+mkdir -p "$work"
+work="$(cd "$work" && pwd)"
+cd "$kit"
+failed=0
+bad() { echo "FAIL: $*" >&2; failed=1; }
+app=https://ctem.example.com
+admin=https://admin.example.com
+
+render() { # render <name> [-e k=v ...]
+	local name="$1"; shift
+	ansible-playbook tests/render.yml -e render_dir="$work/$name" -e openctem_version=v0.36.1 "$@" > /dev/null
+}
+render protected
+render protected-admin -e openctem_admin_site=host -e openctem_admin_host=admin.example.com
+render public-admin -e openctem_admin_site=host -e openctem_admin_host=admin.example.com -e monitoring_app_behind_proxy=false
+
+# --- Stubs. State is under $STUB: now, disk, answers (<url> TAB <code> <redirect>),
+# sent (one line for each request to the webhook or the heartbeat), args.
+mkdir -p "$work/bin"
+stub() { cat > "$work/bin/$1"; chmod +x "$work/bin/$1"; }
+stub curl <<'S'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB/args"
+url="" fmt="" data="" cfg=no fail=no
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-w) fmt="$2"; shift ;;
+	-K) cfg=yes; shift ;;
+	--data-binary) data="${2#@}"; shift ;;
+	-A | -o | -m | -H) shift ;;
+	-*f*) fail=yes ;;
+	http*) url="$1" ;;
+	esac
+	shift
+done
+[ "$cfg" = no ] || url="$(sed -n 's/^url = "\(.*\)"$/\1/p')"
+answer="$(awk -F'\t' -v u="$url" '$1 == u { print $2 }' "$STUB/answers" | tail -n 1)"
+code="${answer%% *}" redirect=""
+[ "$answer" = "$code" ] || redirect="${answer#* }"
+case "$url" in
+https://hooks.example/*) echo "webhook ${code:-200} $([ -z "$data" ] || cat "$data")" >> "$STUB/sent" ;;
+https://beat.example/*) echo "heartbeat" >> "$STUB/sent" ;;
+esac
+[ "$code" != none ] || { [ -z "$fmt" ] || printf '000'; exit 7; }
+fmt="${fmt//'%{http_code}'/${code:-200}}"
+printf '%s' "${fmt//'%{redirect_url}'/$redirect}"
+[ "$fail" = no ] || [ "${code:-200}" -lt 400 ] || exit 22
+S
+stub sendmail <<'S'
+#!/usr/bin/env bash
+cat > "$STUB/mail.last"
+echo "mail" >> "$STUB/sent"
+[ ! -e "$STUB/mail-refused" ]
+S
+stub date <<'S'
+#!/usr/bin/env bash
+[ "$*" = "+%s" ] && exec cat "$STUB/now"
+exec /usr/bin/date "$@"
+S
+stub df <<'S'
+#!/usr/bin/env bash
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 100 1 1 %s%% /\n' "$(cat "$STUB/disk")"
+S
+stub logger <<'S'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB/journal"
+S
+stub openssl <<'S'
+#!/usr/bin/env bash
+exec cat > /dev/null
+S
+# The gateway answers as a healthy stack does; api and postgres are its
+# services, a file "stopped" names the ones without a running container.
+stub docker <<'S'
+#!/usr/bin/env bash
+case "$*" in
+*" config --services") printf 'api\npostgres\n' ;;
+*" ps -q "*) grep -qx "${*: -1}" "$STUB/stopped" 2> /dev/null || echo "id-${*: -1}" ;;
+inspect*) echo "running healthy" ;;
+*" exec -T gateway "*)
+	[ "$1" = compose ] || exit 1
+	host="" path="${*: -1}"
+	case " $* " in *" unknown.invalid "*) host=unknown ;; esac
+	case "$host$path" in
+	unknown* | /metrics | /ready | /debug/*) echo 404 ;;
+	/api/v2/sensor/hello) echo 401 ;;
+	/api/v1/ci/oidc/exchange) echo 400 ;;
+	*) echo 200 ;;
+	esac ;;
+esac
+S
+export PATH="$work/bin:$PATH"
+
+n=0
+scene() { # scene <render>: a fresh host with that rendered monitor
+	n=$((n + 1))
+	host="$work/host$n"
+	export STUB="$host/stub"
+	mkdir -p "$STUB" "$host/etc" "$host/units" "$host/backup" "$host/sbin"
+	echo 1800000000 > "$STUB/now"
+	echo 10 > "$STUB/disk"
+	: > "$STUB/answers"; : > "$STUB/sent"; : > "$STUB/args"; : > "$STUB/journal"
+	answer "$app/api/v2/sensor/hello" 401
+	for s in openctem-monitor openctem-verify; do
+		sed -e "s|/var/lib/openctem-monitor|$host/state|g" -e "s|/etc/openctem/|$host/etc/|g" \
+			-e "s|/var/lib/openctem-backup|$host/backup|g" -e "s|/etc/systemd/system/|$host/units/|g" \
+			-e "s|/var/lib/aide/|$host/aide/|g" -e "s|/usr/local/sbin/|$host/sbin/|g" \
+			"$work/$1/scripts/$s" > "$host/$s"
+		chmod +x "$host/$s"
+	done
+}
+answer() { printf '%s\t%s\n' "$1" "$2" >> "$STUB/answers"; }
+run() { rc=0; "$host/openctem-monitor" > "$host/out" 2>&1 || rc=$?; }
+later() { echo $(($(cat "$STUB/now") + $1)) > "$STUB/now"; }
+count() { grep -c "^$1" "$STUB/sent" || true; }
+sent() { # sent <what> <want> <case>
+	[ "$(count "$1")" = "$2" ] || bad "$3: $1 sent $(count "$1") times, want $2"
+}
+alerts() { grep -c ' ALERT ' "$STUB/journal" || true; }
+alerted() { grep ' ALERT ' "$STUB/journal" | grep -F -- "$1" > /dev/null || bad "$2: no alert with '$1' in: $(cat "$STUB/journal")"; }
+quiet() { [ "$rc" = 0 ] && [ "$(alerts)" = 0 ] || bad "$1: exit $rc, $(cat "$STUB/journal")"; }
+webhook() { echo "WEBHOOK_URL=https://hooks.example/x" > "$host/etc/monitor.env"; }
+heartbeat() { echo "DEADMAN_URL=https://beat.example/b" > "$host/etc/monitor-deadman.env"; }
+mailto() { printf 'EMAIL_TO=ops@example.com\nEMAIL_FROM=monitor@example.com\n' > "$host/etc/monitor-email.env"; }
+challenge='302 https://team.cloudflareaccess.com/login'
+protect() { for p in "$@"; do answer "$p" "$challenge"; done; }
+open_app() { answer "$app/" "307 $app/login"; answer "$app/login" 200; answer "$app/api/v1/me" 401; }
+
+# --- Which addresses must be challenged.
+scene public-admin; open_app; protect "$admin/" "$admin/login"; run
+quiet "a public application with a protected console is healthy"
+
+scene public-admin; open_app; answer "$admin/" 200; protect "$admin/login"; run
+alerted "$admin/" "a console without the challenge"
+
+scene public-admin; answer "$app/login" 502; answer "$app/api/v1/me" 401; protect "$admin/" "$admin/login"; run
+alerted "$app/login" "a public application that does not answer"
+
+scene public-admin; answer "$app/login" 200; answer "$app/api/v1/me" 502; protect "$admin/" "$admin/login"; run
+alerted "$app/api/v1/me" "a public application whose API does not answer"
+
+scene public-admin; protect "$app/login" "$app/api/v1/me" "$admin/" "$admin/login"; run
+alerted "monitoring_app_behind_proxy" "an application said to be public that is behind the proxy"
+
+scene protected; answer "$app/" 200; protect "$app/api/v1/me"; run
+alerted "$app/" "the default keeps the check of the application"
+
+scene protected; protect "$app/" "$app/api/v1/me"; run
+quiet "a protected application is healthy"
+! grep -q admin.example.com "$STUB/args" || bad "a console address is asked although none is set"
+
+scene protected-admin; protect "$app/" "$app/api/v1/me" "$admin/login"; answer "$admin/" 200; run
+alerted "$admin/" "the console is also checked when the application is protected"
+
+# --- Heartbeat on every run.
+healthy() { protect "$app/" "$app/api/v1/me"; }
+scene protected; healthy; webhook; heartbeat; echo 90 > "$STUB/disk"
+for _ in 1 2 3 4; do run; later 300; done
+sent heartbeat 4 "an alert stands for four runs"
+sent webhook 1 "an alert stands for four runs"
+[ "$rc" = 1 ] || bad "the unit must fail while an alert stands, got $rc"
+! grep -q 'beat.example\|hooks.example' "$STUB/args" || bad "a credential URL is on curl's command line"
+scene protected; healthy; heartbeat; run; run
+sent heartbeat 2 "no alert"
+
+# --- "Sent" only after the channel took it.
+for refusal in none 500 302; do
+	scene protected; healthy; webhook; echo 90 > "$STUB/disk"
+	answer https://hooks.example/x "$refusal"; run
+	later 300; answer https://hooks.example/x 200; run
+	sent webhook 2 "a webhook that answered '$refusal' is tried again on the next run"
+	later 300; run
+	sent webhook 2 "a delivered message is not sent again"
+	later 3600; run
+	sent webhook 3 "a standing alert is repeated after monitoring_repeat_seconds"
+done
+scene protected; healthy; webhook; mailto; echo 90 > "$STUB/disk"; : > "$STUB/mail-refused"
+run; later 300; run; later 300; rm "$STUB/mail-refused"; run; later 300; run
+sent webhook 1 "a refused e-mail does not repeat the webhook"
+sent mail 3 "a refused e-mail is tried again until it is taken"
+scene protected; healthy; mailto; echo 90 > "$STUB/disk"
+printf 'WEBHOOK_URL=$'"'"'https://hooks.example/x\\nurl = "https://other.example"'"'"'\n' > "$host/etc/monitor.env"
+run
+sent mail 1 "a webhook URL with a line break does not stop the e-mail"
+! grep -q 'other.example' "$STUB/args" "$STUB/sent" || bad "a line break in the webhook URL reached curl"
+
+# --- A changing number is the same alert; another alert is a new one.
+scene protected; healthy; webhook; : > "$host/units/openctem-backup.service"
+echo 90 > "$STUB/disk"; echo $((1800000000 - 111700)) > "$host/backup/last_success"; echo 0 > "$host/backup/last_exit"
+run; later 1200; echo 91 > "$STUB/disk"; run
+[ "$(alerts)" -ge 4 ] || bad "disk and backup alerts expected: $(cat "$STUB/journal")"
+sent webhook 1 "disk 90 to 91 % and a backup 31 h to 32 h old"
+echo 1 > "$host/backup/last_exit"; later 300; run
+sent webhook 2 "a failed backup is a new alert"
+grep '^webhook' "$STUB/sent" | tail -n 1 | grep '91%' > /dev/null || bad "the message lost its figures"
+scene protected; healthy; webhook
+fake_verify() { printf '#!/bin/sh\necho "FAIL %s"\nexit 1\n' "$1" > "$host/sbin/openctem-verify"; chmod +x "$host/sbin/openctem-verify"; }
+fake_verify "feed relay sensor r not designated and online after 1000s (docker compose logs relay-sensor)"; run
+later 300; fake_verify "feed relay sensor r not designated and online after 1300s (docker compose logs relay-sensor)"; run
+sent webhook 1 "the same stack alert with a higher count of seconds"
+later 300; fake_verify "ctem.example.com:80/health -> 502 (want 200)"; run
+sent webhook 2 "another stack alert"
+later 300; fake_verify "ctem.example.com:80/health -> no answer (want 200)"; run
+sent webhook 2 "the same address with another answer"
+later 300; fake_verify "ctem.example.com:8443/login -> no answer (must not be 404)"; run
+sent webhook 3 "another address"
+# Gone and back within the repeat time: a new occurrence, told at once.
+scene protected; healthy; webhook; echo 90 > "$STUB/disk"; run
+later 300; echo 10 > "$STUB/disk"; run; [ "$rc" = 0 ] || bad "a cleared alert still fails the unit"
+later 300; echo 90 > "$STUB/disk"; run
+sent webhook 2 "an alert that came back"
+
+# --- A stopped database is told although the application cannot tell it.
+scene protected; healthy; webhook; ln -s "$host/openctem-verify" "$host/sbin/openctem-verify"; run
+quiet "a running stack"
+echo postgres > "$STUB/stopped"; later 300; run
+sent webhook 1 "a stopped database"
+grep '^webhook' "$STUB/sent" | grep 'postgres' > /dev/null || bad "the message does not name the database"
+
+# --- openctem-verify says when nobody would be told; never a failure.
+verify() { rc=0; "$host/openctem-verify" > "$host/out" 2>&1 || rc=$?; }
+says() { grep -q "^WARN.*$1" "$host/out" || bad "$2: no warning '$1' in: $(cat "$host/out")"; }
+scene protected; verify
+[ "$rc" = 0 ] || bad "verify fails without a destination: $(cat "$host/out")"
+says "host monitor is not installed" "no monitor"
+: > "$host/units/openctem-monitor.timer"; verify
+[ "$rc" = 0 ] || bad "verify fails without a destination: $(cat "$host/out")"
+says "no destination" "no destination"
+webhook; verify
+! grep -q '^WARN' "$host/out" || bad "warning although a destination is set: $(cat "$host/out")"
+! grep -q 'hooks.example' "$host/out" || bad "verify prints a credential URL"
+
+[ "$failed" = 0 ] || exit 1
+echo "monitor: all cases pass"

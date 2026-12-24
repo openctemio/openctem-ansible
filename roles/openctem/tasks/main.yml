@@ -18,6 +18,7 @@
     - { path: "{{ openctem_root }}", mode: '0755' }
     - { path: "{{ openctem_secrets_dir }}", mode: '0700' }
     - { path: "{{ openctem_state_dir }}", mode: '0700' }
+    - { path: "{{ openctem_backup_status_dir }}", mode: '0755' }
     - { path: "{{ openctem_root }}/releases", mode: '0755' }
     - { path: "{{ openctem_release_root }}", mode: '0755' }
     - { path: "{{ openctem_release_root }}/gateway", mode: '0755' }

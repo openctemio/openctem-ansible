@@ -14,7 +14,14 @@ umask 077
 wal_setup_check
 exec 8> "$BSTATE/wal-ship.lock"
 flock -n 8 || { wlog "another upload is running"; exit 0; }
-trap 'echo 1 > "$BSTATE/wal_last_exit"; wlog "FAILED (the segment stays in the spool and is retried)"' ERR
+# On exit, not with an ERR trap: that one does not run when a command fails inside
+# a function (rc), and a refused upload would count as a good run.
+cleanup() {
+	[ $? != 0 ] || return 0
+	echo 1 > "$BSTATE/wal_last_exit"
+	wlog "FAILED (the segment stays in the spool and is retried)"
+}
+trap cleanup EXIT
 
 shipped=0
 names=()

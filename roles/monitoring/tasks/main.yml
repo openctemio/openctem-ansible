@@ -1,4 +1,10 @@
 ---
+# An unknown word would count as false and turn the check of the challenge off.
+- name: The monitoring settings
+  ansible.builtin.assert:
+    that: monitoring_app_behind_proxy | string | lower in ['true', 'false', 'yes', 'no']
+    fail_msg: 'monitoring_app_behind_proxy must be true (the application is behind the access proxy) or false (public on purpose).'
+
 - name: Tools (Debian)
   ansible.builtin.apt:
     name: [curl, openssl]
@@ -120,3 +126,10 @@
     state: started
     daemon_reload: "{{ monitoring_units.changed }}"
   when: not ansible_check_mode
+
+- name: No destination for alerts
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: no destination set for alerts. The monitor runs, but its alerts stay in the journal of this server
+      and nobody is told. Set monitoring_webhook_url (README, "Backups and monitoring") and run this play again.
+  when: monitoring_webhook_url | length == 0 and monitoring_email_to | length == 0

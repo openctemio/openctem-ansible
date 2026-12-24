@@ -51,7 +51,7 @@ grep -q '^APP_ENCRYPTION_KEY=' "$tmp/sec/bootstrap-admin.env" || fail "bootstrap
 
 # Monitor: the URL is never an argument; quoting survives a quote in the URL.
 m="$r/scripts/openctem-monitor"
-grep -n 'curl ' "$m" | grep -q 'WEBHOOK_URL' && fail "curl gets the webhook URL on its command line"
+grep -n 'curl ' "$m" | grep -qE 'WEBHOOK_URL|DEADMAN_URL|\$url' && fail "curl gets the webhook URL on its command line"
 grep -q 'curl .*-K -' "$m" || fail "curl does not read its config from stdin"
 url="https://hooks.example/x'y\"z\\w?t=1"
 # The role renders WEBHOOK_URL={{ url | quote }}; a root-sourced file must read it back unchanged.
@@ -63,9 +63,17 @@ open(sys.argv[2], "w").write("WEBHOOK_URL=" + quote(sys.argv[1]) + "\n")
 PY
 got="$(bash -c '. "$1"; printf %s "$WEBHOOK_URL"' _ "$tmp/monitor.env")"
 [ "$got" = "$url" ] || fail "quoted URL does not round-trip: $got"
-# The escaping lines of the monitor produce one valid curl config line.
-sed -n '/^\t\turl=\${WEBHOOK_URL/,/^\t\tprintf .url = /p' "$m" | sed '$s/ *|$//' > "$tmp/esc.part"
-[ -s "$tmp/esc.part" ] || fail "escaping lines not found"
-cfg="$(WEBHOOK_URL="$url" bash -c "$(cat "$tmp/esc.part")")"
-[ "$cfg" = 'url = "https://hooks.example/x'"'"'y\"z\\w?t=1"' ] || fail "curl config line wrong: $cfg"
+# The monitor's request function gives curl one valid config line on stdin.
+sed -n '/^send_request() {/,/^}/p' "$m" > "$tmp/request.part"
+[ -s "$tmp/request.part" ] || fail "request function not found"
+cat > "$tmp/bin/curl" <<'S'
+#!/bin/sh
+cat > "$CURL_CONFIG"
+printf 200
+S
+chmod +x "$tmp/bin/curl"
+# shellcheck disable=SC2016  # expanded by the inner shell
+CURL_CONFIG="$tmp/curl.cfg" PATH="$tmp/bin:$PATH" bash -c '. "$1"; send_request "$2"' _ "$tmp/request.part" "$url" ||
+	fail "a 200 answer is not a delivery"
+[ "$(cat "$tmp/curl.cfg")" = 'url = "https://hooks.example/x'"'"'y\"z\\w?t=1"' ] || fail "curl config line wrong: $(cat "$tmp/curl.cfg")"
 echo "bootstrap-admin and monitor checks passed"
