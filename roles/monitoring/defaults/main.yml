@@ -8,8 +8,19 @@ monitoring_backup_max_age_hours: 30
 monitoring_cert_warn_days: 14
 # External probes through Cloudflare (tunnel path, edge certificate, Access).
 monitoring_external_probes: true
+# Is the application itself (openctem_app_host) behind the access proxy? true:
+# an anonymous request to it must get the proxy's challenge, anything else is an
+# alert. false, for an application that is public on purpose: it must answer by
+# itself (sign-in page, API). Say false only when that is meant: the default
+# keeps the check, so an application that lost its protection is never missed.
+# The platform console's host (openctem_admin_host) must always be challenged.
+monitoring_app_behind_proxy: true
+# Empty: alerts stay in the server's journal and nobody is told (the play and
+# openctem-verify warn about it).
 monitoring_webhook_url: ''
-# Repeat an unchanged alert at most this often (seconds).
+# Repeat an unchanged alert at most this often (seconds). A changed figure in the
+# same alert is not a change; a message that was not delivered is tried again on
+# the next run.
 monitoring_repeat_seconds: 3600
 # Continuous archiving (when the backup role installed it): alert when the oldest
 # WAL segment still waiting for upload is older than this, when the spool is
@@ -29,6 +40,7 @@ monitoring_aide_conf: >-
 # Second alerting channel (email). Empty = disabled.
 monitoring_email_to: ''
 monitoring_email_from: "openctem-monitor@{{ inventory_hostname }}"
-# Dead-man's-switch: POST to this URL on every SUCCESSFUL run.
-# If the URL stops receiving POSTs, the external service alerts.
+# Heartbeat (dead-man's-switch): GET this URL on every run, also while an alert
+# stands. If the requests stop, the monitor or the server is down and the
+# external service alerts.
 monitoring_deadman_url: ''

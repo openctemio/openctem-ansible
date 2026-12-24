@@ -1,5 +1,5 @@
 ---
-# Every 5 min: container health and routing, disk, backup age, tunnel path, edge certificate, Access enforcement; journald + optional webhook.
+# Every 5 min: container health and routing, disk, backup age, tunnel path, edge certificate, Access enforcement; journald + webhook (warns when none is set).
 # Opt-in: -e apply_monitoring=true (or set it in your inventory). Without it this play
 # does nothing. Rehearse with --check --diff first.
 - name: OpenCTEM monitoring

@@ -372,6 +372,34 @@ ansible-playbook -i $INV playbooks/60-monitoring.yml -K -e apply_monitoring=true
 
 Then run a restore drill ([§5](#5-backups-and-restore-drill)).
 
+The monitor (`openctem-monitor`, every five minutes) runs on the server and not
+inside the application, so it also reports a stopped database or API.
+
+**Set a destination for its alerts.** Without one, alerts stay in the server's
+journal and nobody is told; the monitoring play and `openctem-verify` print a
+warning (`WARN alerts: ...`), they do not fail. Put the URL of a chat or incident
+tool that accepts a JSON body `{"text": "..."}` into your vault as
+`vault_monitoring_webhook_url`, run the monitoring play again, and check that an
+alert arrives: run the play once with `-e monitoring_disk_warn_percent=1`, start
+the monitor (`sudo systemctl start openctem-monitor`), then run the play again
+without it.
+
+- A message leaves when an alert appears or clears while others stand, and every
+  `monitoring_repeat_seconds` (one hour) while it stands. A figure that moves (a
+  disk from 90 to 91 %) is not a new alert.
+- A message the destination did not accept (no answer, or not a 2xx status) is
+  tried again on the next run.
+- `monitoring_deadman_url` is requested on **every** run, also while an alert
+  stands, so an outside service can tell you when the server itself is down.
+  Set its limit to about 15 minutes.
+
+**Which addresses must be behind the access proxy.** The monitor asks from
+outside, without a session. The platform console's host (`openctem_admin_host`,
+when set) must always answer with the proxy's challenge. The application's host
+must too, unless you say that it is public on purpose:
+`monitoring_app_behind_proxy: false`. The monitor then checks that its sign-in
+page and API answer.
+
 ### 3.12 Edge sensor (optional): scan from outside, results inside
 
 An edge sensor on an internet host outside your network checks your public
@@ -901,6 +929,31 @@ Migrations are not reversed. If the previous release misbehaves on the
 migrated database, restore the pre-upgrade backup with `openctem-restore`
 while the previous release runs.
 
+### Changes in the kit that need your attention
+
+**Monitor and backup status.** Run the three plays again after `git pull`:
+`playbooks/50-openctem.yml`, `playbooks/55-backup.yml`,
+`playbooks/60-monitoring.yml`.
+
+- **An application that is public on purpose** (only the console is behind the
+  access proxy): set `monitoring_app_behind_proxy: false`. Until then the monitor
+  keeps alerting, as before. The default stays `true` on purpose: the kit cannot
+  know whether an open application is meant or has lost its protection.
+- **The console's host is now checked** when `openctem_admin_host` is set. An
+  alert about it after this update means that it answers without the access proxy.
+- `openctem-verify` warns when no destination for alerts is set.
+- **The API container is recreated once** by the OpenCTEM play: it gets the
+  health addresses of the web app and the gateway and the status of the backups
+  (`/opt/openctem/backup-status`, two figures, mounted read-only), so the
+  platform console's Health page shows them. Values you set in
+  `openctem_api_env` win. Releases before v0.12.0 do not know these settings and
+  get none.
+- **A failed backup is now recorded as failed.** Until now a failed database dump,
+  or a refused upload of the continuous archive, ended the run but left the last
+  result at "good", so only the age of the last backup gave an alert. If the
+  monitor reports a failed backup after this update, read
+  `journalctl -u openctem-backup`.
+
 ### 6.1 Upgrading to v0.10.1 (v0.10.0)
 
 Read before the first apply of the kit version that lists v0.10.1. v0.10.0 was
@@ -1087,7 +1140,7 @@ by SHA-256.
 - [ ] E-mail configured; sign-up policy `disabled` (the default `openctem_signup_mode`)
 - [ ] Automatic coverage reviewed per organization (Scoping → Settings) and the daily budget set
 - [ ] Backups in age mode, off-host copy configured, restore drill passed
-- [ ] Monitoring timer active, webhook tested (`sudo systemctl start openctem-monitor`)
+- [ ] Monitoring timer active, a destination for alerts set (no `WARN alerts` from `openctem-verify`), webhook tested (`sudo systemctl start openctem-monitor`)
 - [ ] Hypervisor-level backups or snapshots of the VM per your policy
 - [ ] Calendar: monthly restore drill, OpenCTEM upgrades, rotation of the tunnel token and the age key yearly
 
@@ -1111,7 +1164,7 @@ requirements.yml         exact collection versions
 inventories/example/     example inventory; copy it outside the repository
 docs/                    Cloudflare, firewall, docs-site page
 scripts/vendor-release.sh   add an OpenCTEM release (reads server/deploy, or api/deploy in releases from before the backend directory rename; the server image is openctem-server from v0.23.0, openctem-api before, both under the key api)
-tests/                   render.yml, vendor-release-layout.sh, console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, recovery-kit.sh, registry-mirror.sh, cloudflared-restart.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
+tests/                   render.yml, vendor-release-layout.sh, console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, recovery-kit.sh, registry-mirror.sh, cloudflared-restart.sh, monitor.sh, backup-status.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
 ```
 
 Tests never touch your workstation's containers: `tests/smoke.sh` and

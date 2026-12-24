@@ -290,7 +290,7 @@ record that as the restore time. It touches neither the stack nor the spool.
 - Postgres' `archive_command` is failing (`pg_stat_archiver`);
 - no base backup exists a day after enabling, or the newest one is older than `monitoring_basebackup_max_age_days` (8).
 
-Configure `monitoring_webhook_url`, or the alerts only reach the journal.
+Configure `monitoring_webhook_url`, or the alerts only reach the journal and nobody is told.
 
 ## Rotating the bucket key
 

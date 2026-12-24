@@ -150,4 +150,10 @@ if dc config --services | grep -qx tenable-connector; then
 	fi
 fi
 {% endif %}
+# Would anybody be told about a fault? A warning, never a failure.
+if [ ! -e /etc/systemd/system/openctem-monitor.timer ]; then
+	echo "WARN alerts: the host monitor is not installed, nothing watches this server (playbooks/60-monitoring.yml)"
+elif [ ! -e /etc/openctem/monitor.env ] && ! { [ -e /etc/openctem/monitor-email.env ] && command -v sendmail > /dev/null; }; then
+	echo "WARN alerts: no destination set, alerts stay in this server's journal and nobody is told (README, Backups and monitoring)"
+fi
 exit "$fail"
