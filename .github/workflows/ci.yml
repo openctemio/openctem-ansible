@@ -104,7 +104,7 @@ jobs:
         run: tests/backup-status.sh "$RUNNER_TEMP/backup-status"
       - name: shellcheck (rendered scripts and test scripts)
         run: |
-          shellcheck -S warning -s bash "$RUNNER_TEMP"/render/scripts/* tests/*.sh scripts/*.sh
+          shellcheck -S warning -s bash "$RUNNER_TEMP"/render/scripts/* "$RUNNER_TEMP"/feed-relay/on/scripts/* tests/*.sh scripts/*.sh
       - name: docker compose config (rendered, both ingress modes)
         run: |
           set -e

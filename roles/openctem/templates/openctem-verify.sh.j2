@@ -9,8 +9,6 @@
 # unreachable relay, so it must never undo a deploy. Without it, as the monitor
 # calls it, the same state is a failure.
 set -u
-deploy=0
-[ "${1:-}" = --deploy ] && deploy=1
 # Compose is always called with an explicit project and file list, never
 # from the working directory, and never for another stack's project.
 ROOT='{{ openctem_root }}'
@@ -104,6 +102,8 @@ fi
 # minutes may still be enrolling: a warning. Never a rollback (--deploy).
 relay_name='{{ openctem_feed_relay_sensor_name }}'
 {% raw %}
+deploy=0
+[ "${1:-}" = --deploy ] && deploy=1
 if dc config --services | grep -qx relay-sensor; then
 	q() { dc exec -T postgres psql -U postgres -d openctem -qAt -v ON_ERROR_STOP=1 -c "$1" 2>/dev/null; }
 	warn() { echo "WARN $*"; }
