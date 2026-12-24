@@ -106,7 +106,7 @@ services:
       # The platform console is its own service on its own site (root of the
       # site, no /admin path), private networks only by default.
       OPENCTEM_CONSOLE_UPSTREAM: console:3000
-      OPENCTEM_ADMIN_SITE: {{ admin_site }}
+      OPENCTEM_ADMIN_SITE: {{ admin_site | to_json }}
       OPENCTEM_ADMIN_HOST: {{ openctem_admin_host | to_json }}
       OPENCTEM_ADMIN_PORT: {{ openctem_admin_port | string | to_json }}
       # The main site's published port: the gateway refuses a console port equal to it.

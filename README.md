@@ -270,17 +270,21 @@ What it does, in order:
 
 1. checks that the tunnel token is present, owned by uid 65532 and mode 0400
    (metadata only), and that the release is pinned by digest;
-2. copies the release's gateway configuration and database-roles SQL (vendored
-   here, verified against `SHA256SUMS` on the controller);
-3. **generates every secret on the host** (`/usr/local/sbin/openctem-secrets`,
+2. **generates every secret on the host** (`/usr/local/sbin/openctem-secrets`,
    `openssl rand`): database superuser, migrator and app passwords, Redis
    password, `APP_ENCRYPTION_KEY`, `FINGERPRINT_KEY`, metrics token. Files are 0400 in
    `/opt/openctem/secrets` (0700, root). Values never leave the host or reach
    Ansible output; a second run changes nothing;
-4. **verifies every OpenCTEM image digest** with cosign against the release
+3. **verifies every OpenCTEM image digest** with cosign against the release
    workflow's keyless identity
    (`https://github.com/openctemio/openctem/.github/workflows/docker-publish.yml@refs/tags/<version>`),
    before pulling;
+4. checks the new gateway configuration (`caddy validate` in the release's own
+   gateway image, with exactly the files and settings it will get) and only then
+   copies the release's gateway files and database-roles SQL (vendored here,
+   verified against `SHA256SUMS` on the controller). A configuration the gateway
+   refuses stops the play, and so does a check that cannot run (the image cannot
+   be pulled); the running installation is not touched;
 5. renders `/opt/openctem/compose.yml` (+ `compose.cloudflared.yml`), pulls,
    starts with `--wait`: database roles and migrations run as one-shot jobs
    before the API starts;
@@ -906,7 +910,7 @@ ansible-playbook -i $INV playbooks/50-openctem.yml -K -e apply_openctem=true -e 
 
 Then set `openctem_version` in your inventory. The play:
 
-1. verifies the new images' signatures;
+1. verifies the new images' signatures and checks the new gateway configuration;
 2. runs a **backup first** and stops if it fails (the backup role must be
    installed; `-e openctem_backup_before_upgrade=false` only after a backup you
    took yourself);
@@ -1164,7 +1168,7 @@ requirements.yml         exact collection versions
 inventories/example/     example inventory; copy it outside the repository
 docs/                    Cloudflare, firewall, docs-site page
 scripts/vendor-release.sh   add an OpenCTEM release (reads server/deploy, or api/deploy in releases from before the backend directory rename; the server image is openctem-server from v0.23.0, openctem-api before, both under the key api)
-tests/                   render.yml, vendor-release-layout.sh, console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, recovery-kit.sh, registry-mirror.sh, cloudflared-restart.sh, monitor.sh, backup-status.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
+tests/                   render.yml, vendor-release-layout.sh, gateway-config.sh (a release's gateway accepts the vendored files), console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, recovery-kit.sh, registry-mirror.sh, cloudflared-restart.sh, monitor.sh, backup-status.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
 ```
 
 Tests never touch your workstation's containers: `tests/smoke.sh` and

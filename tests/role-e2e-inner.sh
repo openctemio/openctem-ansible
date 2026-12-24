@@ -58,6 +58,25 @@ grep -E 'PLAY RECAP' -A1 /e2e/run2.log | tail -1
 grep -q 'failed=0' /e2e/run2.log || { tail -n 60 /e2e/run2.log; exit 1; }
 if [ -e "$root/compose.prev.yml" ]; then echo "an unchanged redeploy created a rollback target"; exit 1; fi
 
+echo "== a configuration the gateway refuses changes nothing of the running installation"
+running() {
+	docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$(docker ps -q --filter label=com.docker.compose.project=e2e --filter label=com.docker.compose.service=gateway)"
+	find "$root" -maxdepth 1 -name 'compose*' -exec sha256sum {} + | sort
+	find "$root/releases" -type f -exec sha256sum {} + | sort
+}
+running > /e2e/before.txt
+unchanged() { # unchanged <what> <said> <extra vars as JSON>
+	printf '%s\n' "$3" > /e2e/refused.json
+	controller "ansible-playbook -i /e2e/inv/hosts.ini playbooks/50-openctem.yml -e @/e2e/refused.json" > /e2e/run2b.log || true
+	tr -s ' \n' ' ' < /e2e/run2b.log > /e2e/run2b.txt
+	grep "$2.*running installation was not changed" /e2e/run2b.txt > /dev/null || { tail -n 60 /e2e/run2b.log; exit 1; }
+	running > /e2e/after.txt
+	diff /e2e/before.txt /e2e/after.txt || { echo "$1: the running installation was changed"; exit 1; }
+	echo "  $1: refused; same gateway container, compose files and release files"
+}
+unchanged "a wrong setting" 'refuses its new configuration' '{"openctem_trusted_proxies":["not-an-address"]}'
+unchanged "an image that cannot be pulled" 'could not be checked' '{"openctem_registry_mirror":"registry.invalid/openctemio","openctem_verify_signatures":false}'
+
 echo "== secret files on the target: modes and numeric owners"
 docker exec e2e-target bash -c "stat -c '%a %u:%g %n' $root/secrets $root/secrets/* | sort -k3"
 

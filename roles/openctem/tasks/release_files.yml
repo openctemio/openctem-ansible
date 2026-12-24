@@ -1,10 +1,18 @@
 ---
 # The release's own gateway config and SQL, vendored in this kit and checked
-# against SHA256SUMS on the controller before they are copied.
+# against SHA256SUMS on the controller before they are copied. SHA256SUMS is
+# the list of files: whatever scripts/vendor-release.sh vendored is installed.
+#
+# The running gateway reads its directory again at every start (a reboot too),
+# so nothing is written there before gateway_check.yml accepted the new files.
 - name: Vendored files of this release
   ansible.builtin.set_fact:
     openctem_release_dir: "{{ role_path }}/files/release/{{ openctem_version }}"
     openctem_release_sums: "{{ lookup('ansible.builtin.file', role_path ~ '/files/release/' ~ openctem_version ~ '/SHA256SUMS').splitlines() }}"
+
+- name: Names of the vendored files
+  ansible.builtin.set_fact:
+    openctem_release_files: "{{ openctem_release_sums | map('split') | map('last') }}"
 
 - name: Hash the vendored files (controller)
   delegate_to: localhost
@@ -24,6 +32,19 @@
   loop_control:
     label: "{{ item.item.split()[1] }}"
 
+- name: The gateway accepts the new configuration
+  ansible.builtin.include_tasks: gateway_check.yml
+  when: not ansible_check_mode
+
+- name: Directories of the release files
+  ansible.builtin.file:
+    path: "{{ openctem_release_root }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop: "{{ openctem_release_files | map('dirname') | unique }}"
+
 - name: Copy the release files
   ansible.builtin.copy:
     src: "release/{{ openctem_version }}/{{ item }}"
@@ -31,42 +52,8 @@
     owner: root
     group: root
     mode: '0644'
-  loop:
-    - gateway/Caddyfile
-    - gateway/planes.caddy
-    - gateway/entrypoint.sh
-    - gateway/modes/http.global
-    - gateway/sensors/off.wrappers
-    - postgres/least-privilege-roles.sql
+  loop: "{{ openctem_release_files }}"
   register: openctem_release_copy
-
-- name: Copy the console site files of this release
-  ansible.builtin.copy:
-    src: "release/{{ openctem_version }}/{{ item }}"
-    dest: "{{ openctem_release_root }}/{{ item }}"
-    owner: root
-    group: root
-    mode: '0644'
-  loop:
-    - gateway/admin/off.site
-    - gateway/admin/off.tenant
-    - gateway/admin/on.site
-    - gateway/admin/on.tenant
-    - gateway/modes/http.admin
-  when: openctem_releases[openctem_version].admin_plane | default(false) | bool
-  register: openctem_release_admin_copy
-
-# Releases that run the console as its own service (console_service): the
-# settings every HTTP server of the gateway shares, the console site's included.
-- name: Copy the shared gateway server settings of this release
-  ansible.builtin.copy:
-    src: "release/{{ openctem_version }}/gateway/servers.common"
-    dest: "{{ openctem_release_root }}/gateway/servers.common"
-    owner: root
-    group: root
-    mode: '0644'
-  when: openctem_releases[openctem_version].console_service | default(false) | bool
-  register: openctem_release_servers_copy
 
 - name: Gateway site (one origin, plain HTTP on the tunnel network)
   ansible.builtin.template:

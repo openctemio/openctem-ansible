@@ -1,8 +1,8 @@
 ---
 # Deploys (or upgrades) the OpenCTEM platform. Order:
-#   checks -> files -> secrets (on the server) -> signatures -> pre-upgrade
-#   backup -> compose up -> verify; a failed upgrade restores the previous
-#   compose file and verifies again.
+#   checks -> secrets (on the server) -> signatures -> gateway configuration
+#   checked, then release files -> pre-upgrade backup -> compose up -> verify;
+#   a failed upgrade restores the previous compose file and verifies again.
 
 - name: Checks
   ansible.builtin.import_tasks: checks.yml
@@ -21,19 +21,6 @@
     - { path: "{{ openctem_backup_status_dir }}", mode: '0755' }
     - { path: "{{ openctem_root }}/releases", mode: '0755' }
     - { path: "{{ openctem_release_root }}", mode: '0755' }
-    - { path: "{{ openctem_release_root }}/gateway", mode: '0755' }
-    - { path: "{{ openctem_release_root }}/gateway/modes", mode: '0755' }
-    - { path: "{{ openctem_release_root }}/gateway/sensors", mode: '0755' }
-    - { path: "{{ openctem_release_root }}/postgres", mode: '0755' }
-
-- name: Console site directory of this release
-  ansible.builtin.file:
-    path: "{{ openctem_release_root }}/gateway/admin"
-    state: directory
-    owner: root
-    group: root
-    mode: '0755'
-  when: openctem_releases[openctem_version].admin_plane | default(false) | bool
 
 # Postgres (uid 999) writes finished WAL segments here; root's openctem-wal-ship
 # empties it. Numeric owner: no user of that name exists on the host.
@@ -56,9 +43,6 @@
     group: '1000'
     mode: '0750'
   when: openctem_admin_audit_sink == 'file' and not ansible_check_mode
-
-- name: Release files (gateway config, least-privilege SQL)
-  ansible.builtin.import_tasks: release_files.yml
 
 - name: Helper scripts
   ansible.builtin.template:
@@ -115,6 +99,10 @@
 - name: Verify image signatures
   ansible.builtin.import_tasks: signatures.yml
   when: openctem_verify_signatures | bool
+
+# After the signatures: the check runs the new release's gateway image.
+- name: Release files (gateway config, least-privilege SQL)
+  ansible.builtin.import_tasks: release_files.yml
 
 - name: Feed relay sensor files and token
   ansible.builtin.import_tasks: relay_sensor.yml
