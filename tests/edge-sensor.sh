@@ -28,6 +28,7 @@ render deny -e edge_sensor_mode=s3 -e edge_relay_mode=s3 -e edge_sensor_pair_mod
 python3 -I - "$work" <<'PY'
 import json, re, sys, yaml
 w = sys.argv[1]
+tools = {"XDG_CONFIG_HOME": "/tmp/.config", "XDG_CACHE_HOME": "/tmp/.cache"}
 
 def compose(mode):
     return yaml.safe_load(open(f"{w}/{mode}/compose.edge.yml"))
@@ -47,7 +48,7 @@ for mode in ("s3", "wireguard", "public", "dir", "deny"):
     assert any(s.startswith("seccomp=") and s.endswith("/sensor-seccomp.json") for s in e["security_opt"]), e
     # The root file system is read-only and the tools write a settings directory when they
     # start: without one on /tmp they do not run and the edge restarts forever.
-    assert e["tmpfs"] == ["/tmp"] and all(e["environment"][k].startswith("/tmp/") for k in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME")), e
+    assert e["tmpfs"] == ["/tmp"] and tools.items() <= e["environment"].items(), e
     assert "ports" not in e and "network_mode" not in e and "privileged" not in e, e
     assert "state:/var/lib/openctem" in e["volumes"], e["volumes"]
     # The pairing code never reaches a file.
@@ -62,8 +63,7 @@ for mode in ("s3", "wireguard", "public", "dir", "deny"):
 c, t = compose("s3"), nft("s3")
 e = c["services"]["edge"]
 assert set(c["services"]) == {"edge"}, c["services"]
-assert e["environment"] == {"SENSOR_EDGE_MAILBOX": "/etc/openctem-edge/mailbox/mailbox.json",
-                            "XDG_CONFIG_HOME": "/tmp/.config", "XDG_CACHE_HOME": "/tmp/.cache"}, e["environment"]
+assert e["environment"] == {**tools, "SENSOR_EDGE_MAILBOX": "/etc/openctem-edge/mailbox/mailbox.json"}, e["environment"]
 assert e["volumes"] == ["state:/var/lib/openctem", "/etc/openctem-edge/mailbox:/etc/openctem-edge/mailbox:ro"], e["volumes"]
 assert "udp dport" not in t.replace("udp sport 67 udp dport 68", "").replace("udp sport 547 udp dport 546", ""), t
 assert "443" not in t and "8443" not in t, t
@@ -81,7 +81,7 @@ assert compose("deny")["services"]["edge"]["environment"]["SENSOR_EDGE_PAIR"] ==
 # never mounts the edge state; the edge reads scope documents read-only.
 c, t = compose("wireguard"), nft("wireguard")
 e, o = c["services"]["edge"], c["services"]["outbox"]
-assert e["environment"] == {"SENSOR_EDGE_MAILBOX": "outbox:/srv/outbox", "SENSOR_EDGE_INBOX": "/srv/inbox"}, e
+assert e["environment"] == {**tools, "SENSOR_EDGE_MAILBOX": "outbox:/srv/outbox", "SENSOR_EDGE_INBOX": "/srv/inbox"}, e
 assert "/srv/openctem-edge/inbox:/srv/inbox:ro" in e["volumes"] and "/srv/openctem-edge/outbox:/srv/outbox" in e["volumes"], e
 assert re.fullmatch(r"ghcr\.io/openctemio/sensor@sha256:b{64}", o["image"]), o["image"]
 assert o["network_mode"] == "host" and o["read_only"] is True and o["cap_drop"] == ["ALL"] and o["user"] == "999:999", o
@@ -122,7 +122,7 @@ assert r["url"] == "https://198.51.100.20" and r["type"] == "outbox", r
 # dir: one carried folder, no outbox, nothing inbound.
 c, t = compose("dir"), nft("dir")
 e = c["services"]["edge"]
-assert set(c["services"]) == {"edge"} and e["environment"] == {"SENSOR_EDGE_MAILBOX": "dir:/srv/mailbox"}, e
+assert set(c["services"]) == {"edge"} and e["environment"] == {**tools, "SENSOR_EDGE_MAILBOX": "dir:/srv/mailbox"}, e
 assert "/srv/openctem-edge/dir:/srv/mailbox" in e["volumes"], e
 assert "8443" not in t and "51820" not in t, t
 r = json.load(open(f"{w}/dir/relay-mailboxes.json"))["mailboxes"]["edge"]
