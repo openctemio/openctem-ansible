@@ -46,6 +46,10 @@ jobs:
           done
       - name: Release vendoring reads the backend directory of the tag (api/ to v0.20.x, server/ after)
         run: tests/vendor-release-layout.sh
+      - name: The newest release's gateway accepts the vendored files (every site mode), a refused one changes nothing
+        run: |
+          sudo apt-get install -y -qq fakeroot > /dev/null
+          tests/gateway-config.sh
       - name: Render the templates
         run: ansible-playbook tests/render.yml -e render_dir="$RUNNER_TEMP/render"
       - name: Platform console as its own service (fixture release, site modes, validation)

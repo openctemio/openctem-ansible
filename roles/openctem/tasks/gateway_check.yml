@@ -1,0 +1,93 @@
+---
+# `caddy validate` with exactly the files and the settings the new gateway will
+# get, in the new release's gateway image, before the running installation is
+# touched: a configuration the gateway would refuse stops the play here.
+# The files are laid out in a fresh directory, so a file missing from this kit
+# is missing here too, whatever an earlier run left on the server.
+- name: Settings of the new gateway
+  ansible.builtin.set_fact:
+    openctem_gateway_next: "{{ (lookup('ansible.builtin.template', 'compose.yml.j2') | from_yaml).services.gateway }}"
+    openctem_gateway_next_dir: "{{ openctem_release_root }}/gateway.next"
+
+- name: Check the new gateway configuration
+  block:
+    - name: Start from an empty directory
+      ansible.builtin.file:
+        path: "{{ openctem_gateway_next_dir }}"
+        state: absent
+      changed_when: false
+
+    - name: Directories of the new gateway files
+      ansible.builtin.file:
+        path: "{{ openctem_gateway_next_dir }}/{{ item }}"
+        state: directory
+        mode: '0755'
+      loop: "{{ ['gateway/modes'] + (openctem_release_files | select('match', 'gateway/') | map('dirname') | unique) }}"
+      changed_when: false
+
+    - name: New gateway files
+      ansible.builtin.copy:
+        src: "release/{{ openctem_version }}/{{ item }}"
+        dest: "{{ openctem_gateway_next_dir }}/{{ item }}"
+        mode: '0644'
+      loop: "{{ openctem_release_files | select('match', 'gateway/') }}"
+      changed_when: false
+
+    - name: New gateway site
+      ansible.builtin.template:
+        src: http.site.j2
+        dest: "{{ openctem_gateway_next_dir }}/gateway/modes/http.site"
+        mode: '0644'
+      changed_when: false
+
+    # The gateway's own entrypoint checks its settings, then runs the given
+    # command. No network, no volumes of the stack, no published port. The console's
+    # relay list is read from the container's own addresses unless it is set: there
+    # are none here, so it starts empty (a value of the compose file wins).
+    - name: Validate the new gateway configuration
+      vars:
+        openctem_gateway_next_env: >-
+          {{ openctem_gateway_next.environment | dict2items
+             | map(attribute='key') | zip(openctem_gateway_next.environment.values() | map('string') | map('replace', '$$', '$'))
+             | map('join', '=') | map('regex_replace', '^', '--env=') }}
+      ansible.builtin.command:
+        argv: >-
+          {{ ['docker', 'run', '--rm', '--network=none', '--read-only', '--cap-drop=ALL',
+              '--security-opt=no-new-privileges:true', '--user=' ~ openctem_gateway_next.user,
+              '--tmpfs=/tmp:size=16m', '--tmpfs=/data:uid=1000,gid=1000,size=16m', '--tmpfs=/config:uid=1000,gid=1000,size=16m',
+              '--volume=' ~ openctem_gateway_next_dir ~ '/gateway:/etc/caddy:ro', '--env=OPENCTEM_ADMIN_RELAY_DENY=none']
+             + openctem_gateway_next_env
+             + ['--entrypoint=/bin/sh', openctem_gateway_next.image, '-c',
+                'echo gateway-check-started; exec /bin/sh /etc/caddy/entrypoint.sh "$@"', 'check',
+                'caddy', 'validate', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile'] }}
+      register: openctem_gateway_check
+      changed_when: false
+      failed_when: false
+
+    # Without that first line, or with a code from docker itself (125 and up: no
+    # image, a killed container), the answer is not the gateway's.
+    - name: The new gateway configuration could be checked
+      ansible.builtin.assert:
+        that: openctem_gateway_check.rc < 125 and 'gateway-check-started' in openctem_gateway_check.stdout_lines | default([])
+        quiet: true
+        fail_msg: >-
+          The gateway configuration of {{ openctem_version }} could not be checked, so nothing was deployed and
+          the running installation was not changed. The check needs docker and the image {{ openctem_gateway_next.image }}. It ended with:
+          {{ openctem_gateway_check.stderr_lines | default([]) | reject('search', "docker run --help|^\\s*$") | list | last
+             | default(openctem_gateway_check.msg | default('exit code ' ~ openctem_gateway_check.rc), true) }}
+
+    - name: Stop before anything of the running installation is changed
+      ansible.builtin.assert:
+        that: openctem_gateway_check.rc == 0
+        quiet: true
+        fail_msg: >-
+          The gateway of {{ openctem_version }} refuses its new configuration, so nothing was deployed and
+          the running installation was not changed. It says:
+          {{ (openctem_gateway_check.stdout_lines | default([]) + openctem_gateway_check.stderr_lines | default([]))
+             | reject('search', 'gateway-check-started|"level":"(info|warn)"|\s(INFO|WARN|WARNING:)\s') | list | last | default('nothing', true) }}
+  always:
+    - name: Remove the checked copy
+      ansible.builtin.file:
+        path: "{{ openctem_gateway_next_dir }}"
+        state: absent
+      changed_when: false

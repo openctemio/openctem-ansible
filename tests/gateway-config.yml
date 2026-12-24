@@ -1,0 +1,15 @@
+---
+# Runs the role's own release file step (gateway check, then the copy) against
+# localhost: see tests/gateway-config.sh. Touches no real host.
+- name: Release files of the openctem role
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  environment: "{{ test_environment | default({}) }}"
+  vars_files:
+    - vars.yml
+  tasks:
+    - name: Release files
+      ansible.builtin.include_role:
+        name: openctem
+        tasks_from: release_files.yml

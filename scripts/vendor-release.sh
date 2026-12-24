@@ -122,3 +122,4 @@ for name in "${names[@]}"; do
   esac
   echo "    $key: ghcr.io/openctemio/$name@$d"
 done
+echo "then, with the entry in versions.yml: tests/gateway-config.sh $tag   # its gateway accepts these files (CI runs it too)"
