@@ -159,6 +159,6 @@ dc up -d --force-recreate redis > /dev/null
 dc up -d db-roles > /dev/null
 # shellcheck disable=SC2086
 dc up -d --wait --wait-timeout 300 $was_running
-/usr/local/sbin/openctem-verify
+/usr/local/sbin/openctem-verify --deploy
 logger -t openctem-restore -p user.notice -- "restore by $actor from $src finished"
 log "restore finished from $src"

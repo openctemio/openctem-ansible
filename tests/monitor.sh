@@ -22,6 +22,7 @@ render() { # render <name> [-e k=v ...]
 }
 render protected
 render protected-admin -e openctem_admin_site=host -e openctem_admin_host=admin.example.com
+render relay -e openctem_feed_relay_sensor=true
 render public-admin -e openctem_admin_site=host -e openctem_admin_host=admin.example.com -e monitoring_app_behind_proxy=false
 
 # --- Stubs. State is under $STUB: now, disk, answers (<url> TAB <code> <redirect>),
@@ -80,11 +81,14 @@ stub openssl <<'S'
 exec cat > /dev/null
 S
 # The gateway answers as a healthy stack does; api and postgres are its
-# services, a file "stopped" names the ones without a running container.
+# services, a file "stopped" names the ones without a running container; a file
+# "relay-away" adds a feed relay that has run for years and is not online.
 stub docker <<'S'
 #!/usr/bin/env bash
 case "$*" in
-*" config --services") printf 'api\npostgres\n' ;;
+*" config --services") printf 'api\npostgres\n'; [ ! -e "$STUB/relay-away" ] || echo relay-sensor ;;
+*StartedAt*) echo 2020-01-01T00:00:00Z ;;
+*"SELECT count(*) FROM sensors"*) echo 0 ;;
 *" ps -q "*) grep -qx "${*: -1}" "$STUB/stopped" 2> /dev/null || echo "id-${*: -1}" ;;
 inspect*) echo "running healthy" ;;
 *" exec -T gateway "*)
@@ -228,7 +232,7 @@ sent webhook 1 "a stopped database"
 grep '^webhook' "$STUB/sent" | grep 'postgres' > /dev/null || bad "the message does not name the database"
 
 # --- openctem-verify says when nobody would be told; never a failure.
-verify() { rc=0; "$host/openctem-verify" > "$host/out" 2>&1 || rc=$?; }
+verify() { rc=0; "$host/openctem-verify" "$@" > "$host/out" 2>&1 || rc=$?; }
 says() { grep -q "^WARN.*$1" "$host/out" || bad "$2: no warning '$1' in: $(cat "$host/out")"; }
 scene protected; verify
 [ "$rc" = 0 ] || bad "verify fails without a destination: $(cat "$host/out")"
@@ -239,6 +243,20 @@ says "no destination" "no destination"
 webhook; verify
 ! grep -q '^WARN' "$host/out" || bad "warning although a destination is set: $(cat "$host/out")"
 ! grep -q 'hooks.example' "$host/out" || bad "verify prints a credential URL"
+
+# --- A relay that is revoked or cannot reach the platform: told by the monitor,
+# never a reason to undo a deploy, a rollback or a restore (--deploy).
+scene relay; healthy; webhook; : > "$host/units/openctem-monitor.timer"; : > "$STUB/relay-away"
+ln -s "$host/openctem-verify" "$host/sbin/openctem-verify"; run
+alerted "feed relay sensor relay-sensor not designated and online" "a relay that is away"
+verify --deploy
+[ "$rc" = 0 ] || bad "a relay that is away fails a deploy: $(cat "$host/out")"
+says "feed relay sensor relay-sensor not designated and online" "a deploy with a relay that is away"
+echo postgres > "$STUB/stopped"; verify --deploy
+[ "$rc" = 1 ] || bad "--deploy hides a stopped database"
+for f in roles/openctem/tasks/deploy.yml roles/openctem/tasks/rollback.yml roles/backup/templates/openctem-restore.sh.j2; do
+	! grep -E 'sbin/openctem-verify$' "$f" || bad "$f calls openctem-verify without --deploy"
+done
 
 [ "$failed" = 0 ] || exit 1
 echo "monitor: all cases pass"

@@ -137,7 +137,7 @@
         - "'gateway' not in (openctem_up.stderr | default(''))"
 
     - name: Verify health and routing
-      ansible.builtin.command: /usr/local/sbin/openctem-verify
+      ansible.builtin.command: /usr/local/sbin/openctem-verify --deploy
       register: openctem_verify
       changed_when: false
       retries: 12
@@ -166,7 +166,7 @@
       when: openctem_compose_before.stat.exists
 
     - name: Verify the previous release
-      ansible.builtin.command: /usr/local/sbin/openctem-verify
+      ansible.builtin.command: /usr/local/sbin/openctem-verify --deploy
       changed_when: false
       failed_when: false
       register: openctem_verify_prev

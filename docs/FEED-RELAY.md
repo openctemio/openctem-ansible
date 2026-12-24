@@ -60,6 +60,9 @@ older than 50 minutes (tokens live an hour) is replaced.
 It also reports the age of the last relayed vulnerability-feed import, and the
 delivery mode when the mode is not relay. While the relay has been running
 for less than 15 minutes, a missing designation is a warning, not a failure.
+A deploy, a rollback and a restore call `openctem-verify --deploy`: there a
+relay that is revoked or cannot reach the platform is always a warning, so it
+never undoes them. The monitor still alerts on it.
 
 The relay reaches the platform at `openctem_feed_relay_sensor_api_url`
 (default `https://<openctem_app_host>`), like any sensor. Behind Cloudflare
