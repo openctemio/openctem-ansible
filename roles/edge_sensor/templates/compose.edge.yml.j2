@@ -15,6 +15,9 @@ services:
     tmpfs:
       - /tmp
     environment:
+      # The tools write their settings directories when they start.
+      XDG_CONFIG_HOME: /tmp/.config
+      XDG_CACHE_HOME: /tmp/.cache
 {% if edge_sensor_mode == 's3' %}
       SENSOR_EDGE_MAILBOX: /etc/openctem-edge/mailbox/mailbox.json
 {% elif edge_sensor_mode == 'dir' %}

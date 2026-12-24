@@ -45,6 +45,9 @@ for mode in ("s3", "wireguard", "public", "dir", "deny"):
     assert e["user"] == "999:999" and e["read_only"] is True and e["cap_drop"] == ["ALL"], e
     assert "no-new-privileges:true" in e["security_opt"], e
     assert any(s.startswith("seccomp=") and s.endswith("/sensor-seccomp.json") for s in e["security_opt"]), e
+    # The root file system is read-only and the tools write a settings directory when they
+    # start: without one on /tmp they do not run and the edge restarts forever.
+    assert e["tmpfs"] == ["/tmp"] and all(e["environment"][k].startswith("/tmp/") for k in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME")), e
     assert "ports" not in e and "network_mode" not in e and "privileged" not in e, e
     assert "state:/var/lib/openctem" in e["volumes"], e["volumes"]
     # The pairing code never reaches a file.
@@ -59,7 +62,8 @@ for mode in ("s3", "wireguard", "public", "dir", "deny"):
 c, t = compose("s3"), nft("s3")
 e = c["services"]["edge"]
 assert set(c["services"]) == {"edge"}, c["services"]
-assert e["environment"] == {"SENSOR_EDGE_MAILBOX": "/etc/openctem-edge/mailbox/mailbox.json"}, e["environment"]
+assert e["environment"] == {"SENSOR_EDGE_MAILBOX": "/etc/openctem-edge/mailbox/mailbox.json",
+                            "XDG_CONFIG_HOME": "/tmp/.config", "XDG_CACHE_HOME": "/tmp/.cache"}, e["environment"]
 assert e["volumes"] == ["state:/var/lib/openctem", "/etc/openctem-edge/mailbox:/etc/openctem-edge/mailbox:ro"], e["volumes"]
 assert "udp dport" not in t.replace("udp sport 67 udp dport 68", "").replace("udp sport 547 udp dport 546", ""), t
 assert "443" not in t and "8443" not in t, t
