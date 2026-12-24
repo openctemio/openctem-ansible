@@ -3,11 +3,15 @@
 # get, in the new release's gateway image, before the running installation is
 # touched: a configuration the gateway would refuse stops the play here.
 # The files are laid out in a fresh directory, so a file missing from this kit
-# is missing here too, whatever an earlier run left on the server.
+# is missing here too, whatever an earlier run left on the server. It lies in
+# the state directory (root only) and no compose file names it: what a run cut
+# off half-way leaves there is never mounted, and the next run starts by
+# removing it.
 - name: Settings of the new gateway
   ansible.builtin.set_fact:
     openctem_gateway_next: "{{ (lookup('ansible.builtin.template', 'compose.yml.j2') | from_yaml).services.gateway }}"
-    openctem_gateway_next_dir: "{{ openctem_release_root }}/gateway.next"
+    openctem_gateway_next_dir: "{{ openctem_state_dir }}/gateway-check"
+  no_log: true
 
 - name: Check the new gateway configuration
   block:
@@ -22,6 +26,7 @@
         path: "{{ openctem_gateway_next_dir }}/{{ item }}"
         state: directory
         mode: '0755'
+      # The container's user reads the mounted directory; root alone reaches it by its path.
       loop: "{{ ['gateway/modes'] + (openctem_release_files | select('match', 'gateway/') | map('dirname') | unique) }}"
       changed_when: false
 
@@ -40,24 +45,34 @@
         mode: '0644'
       changed_when: false
 
+    # As a file, not as arguments: arguments show in the process list and in the
+    # output of a failed task. The console's relay list is read from the
+    # container's own addresses unless it is set: there are none in the check, so
+    # it starts empty (a value of the compose file, further down, wins).
+    - name: Settings file of the new gateway
+      ansible.builtin.copy:
+        dest: "{{ openctem_gateway_next_dir }}/env"
+        mode: '0400'
+        content: |
+          OPENCTEM_ADMIN_RELAY_DENY=none
+          {% for key, value in openctem_gateway_next.environment.items() %}
+          {{ key }}={{ value | string | replace('$$', '$') }}
+          {% endfor %}
+      no_log: true
+      diff: false
+      changed_when: false
+
     # The gateway's own entrypoint checks its settings, then runs the given
-    # command. No network, no volumes of the stack, no published port. The console's
-    # relay list is read from the container's own addresses unless it is set: there
-    # are none here, so it starts empty (a value of the compose file wins).
+    # command. No network, no volumes of the stack, no published port.
     - name: Validate the new gateway configuration
-      vars:
-        openctem_gateway_next_env: >-
-          {{ openctem_gateway_next.environment | dict2items
-             | map(attribute='key') | zip(openctem_gateway_next.environment.values() | map('string') | map('replace', '$$', '$'))
-             | map('join', '=') | map('regex_replace', '^', '--env=') }}
       ansible.builtin.command:
         argv: >-
           {{ ['docker', 'run', '--rm', '--network=none', '--read-only', '--cap-drop=ALL',
               '--security-opt=no-new-privileges:true', '--user=' ~ openctem_gateway_next.user,
               '--tmpfs=/tmp:size=16m', '--tmpfs=/data:uid=1000,gid=1000,size=16m', '--tmpfs=/config:uid=1000,gid=1000,size=16m',
-              '--volume=' ~ openctem_gateway_next_dir ~ '/gateway:/etc/caddy:ro', '--env=OPENCTEM_ADMIN_RELAY_DENY=none']
-             + openctem_gateway_next_env
-             + ['--entrypoint=/bin/sh', openctem_gateway_next.image, '-c',
+              '--volume=' ~ openctem_gateway_next_dir ~ '/gateway:/etc/caddy:ro',
+              '--env-file=' ~ openctem_gateway_next_dir ~ '/env',
+              '--entrypoint=/bin/sh', openctem_gateway_next.image, '-c',
                 'echo gateway-check-started; exec /bin/sh /etc/caddy/entrypoint.sh "$@"', 'check',
                 'caddy', 'validate', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile'] }}
       register: openctem_gateway_check

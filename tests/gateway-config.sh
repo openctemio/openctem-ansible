@@ -16,6 +16,7 @@ chmod 0755 "$work"
 if [ "$#" -eq 0 ]; then
 	set -- "$(awk '/^openctem_releases:/{f=1;next} f&&/^[^ #]/{f=0} f&&/^  v[0-9]/{gsub(/[: ]/,"");print}' "$kit/versions.yml" | sort -V | tail -n 1)"
 fi
+checked="$work/opt/state/gateway-check"
 fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; tail -n 25 "$work/play.log" | cut -c1-400; fails=$((fails + 1)); }
@@ -73,6 +74,37 @@ files="$broken/roles/openctem/files/release/$version"
 rm -- "$files/gateway/sensors/off.wrappers"
 sed -i '\#gateway/sensors/off.wrappers$#d' "$files/SHA256SUMS"
 refuses "$broken" "a kit without one of the gateway's files" 'off.wrappers' -e openctem_admin_site=off
-[ ! -e "$work/opt/releases/$version/gateway.next" ] || { echo "FAIL the checked copy was left behind"; fails=$((fails + 1)); }
+[ ! -e "$checked" ] || { echo "FAIL the checked copy was left behind"; fails=$((fails + 1)); }
+
+# A run cut off in the middle of the check (the connection is lost): the files
+# in use are untouched, what is left lies outside the releases the containers
+# mount, and the next run removes it. The stub stops the play where the
+# gateway would run, and keeps what docker was called with.
+mkdir -p "$work/stub"
+cat > "$work/stub/docker" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$@" > "$work/docker.args"
+stat -c %a "$checked/env" > "$work/env.mode"
+touch "$work/reached"
+sleep 60
+STUB
+chmod 0755 "$work/stub/docker"
+live="$work/opt/releases/$version"
+echo "in use" > "$live/gateway/Caddyfile"
+before="$(cd "$live" && find . -type f -exec sha256sum {} + | sort)"
+(cd "$kit" && PATH="$work/stub:$PATH" exec setsid ansible-playbook tests/gateway-config.yml -e openctem_version="$version" -e openctem_root="$work/opt" -e openctem_admin_site=off) > "$work/play.log" 2>&1 &
+pid=$!
+for _ in $(seq 1 120); do [ ! -e "$work/reached" ] || break; sleep 0.5; done
+kill -9 -- "-$pid" 2> /dev/null || true
+wait "$pid" 2> /dev/null || true
+if [ ! -e "$work/reached" ]; then bad "$version: the cut-off run never reached the check"
+elif [ "$before" != "$(cd "$live" && find . -type f -exec sha256sum {} + | sort)" ]; then bad "$version: a cut-off run changed files in use"
+else ok "$version: a cut-off run leaves the files in use unchanged"; fi
+if [ "$(cat "$work/env.mode")" = 400 ] && ! grep -q OPENCTEM_ "$work/docker.args"; then ok "$version: settings go to docker in a file only its owner reads"
+else bad "$version: a setting is visible in docker's arguments"; fi
+if [ -e "$checked" ]; then echo leftover > "$checked/gateway/Caddyfile"; else bad "$version: the cut-off run left nothing to test with"; fi
+accepts "the run after a cut-off one" -e openctem_admin_site=off
+if [ ! -e "$checked" ] && ! grep -q leftover "$live/gateway/Caddyfile"; then ok "$version: the leftovers are gone"; else bad "$version: leftovers of the cut-off run remain"; fi
+if grep -rn gateway-check "$kit/roles" | grep -v 'tasks/gateway_check.yml'; then bad "something else uses the checked copy"; else ok "no compose file or script names the checked copy"; fi
 
 [ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }
