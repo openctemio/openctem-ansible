@@ -41,7 +41,7 @@
   ansible.builtin.include_tasks: start_previous.yml
 
 - name: Verify
-  ansible.builtin.command: /usr/local/sbin/openctem-verify
+  ansible.builtin.command: /usr/local/sbin/openctem-verify --deploy
   register: openctem_rollback_verify
   changed_when: false
   retries: 12
