@@ -25,12 +25,13 @@ containers() {
 }
 jobs_running() { containers migrate; containers migrate-extension; }
 
-# sessions: pid|seconds since its statement began|table and index being built.
+# sessions: pid|seconds since its statement began|table whose index is being
+# built, with the phase ("waiting for old snapshots" waits for other sessions).
 # Fails when the database does not answer.
 sessions() {
 	docker exec "$1" psql -X -U postgres -d openctem -qAt -v ON_ERROR_STOP=1 -c "
 		SELECT a.pid, extract(epoch FROM now() - coalesce(a.query_start, a.backend_start))::bigint,
-			CASE WHEN p.pid IS NULL THEN '' ELSE p.relid::regclass || ' (' || p.command || ')' END
+			CASE WHEN p.pid IS NULL THEN '' ELSE p.relid::regclass || ' (' || p.command || ', ' || p.phase || ')' END
 		FROM pg_stat_activity a LEFT JOIN pg_stat_progress_create_index p USING (pid)
 		WHERE a.usename = 'openctem_migrator' AND a.backend_type = 'client backend'
 		ORDER BY 1" 2> /dev/null
