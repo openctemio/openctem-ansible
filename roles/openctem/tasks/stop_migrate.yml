@@ -1,0 +1,22 @@
+---
+# Before an older release starts: no migration job runs and the database
+# session of the migrations has ended. The script is installed here too, so a
+# host deployed with an older kit has it for playbooks/71-rollback.yml.
+- name: Script that ends the migration job
+  ansible.builtin.template:
+    src: openctem-migrate-stop.sh.j2
+    dest: /usr/local/sbin/openctem-migrate-stop
+    owner: root
+    group: root
+    mode: '0750'
+
+- name: End the migration job and its database session
+  ansible.builtin.command: /usr/local/sbin/openctem-migrate-stop
+  register: openctem_migrate_stop
+  changed_when: "'stopping' in openctem_migrate_stop.stdout"
+  failed_when: false
+
+- name: What ended
+  ansible.builtin.debug:
+    var: openctem_migrate_stop.stdout_lines
+  when: openctem_migrate_stop.stdout_lines | default([]) | length > 0

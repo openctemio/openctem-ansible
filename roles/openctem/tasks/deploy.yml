@@ -90,6 +90,15 @@
       changed_when: false
       when: not ansible_check_mode
 
+    # The running release keeps serving meanwhile: only the database and its
+    # one-shot jobs are touched before the migrations have succeeded.
+    - name: Run the migrations to their end
+      ansible.builtin.include_tasks: migrate_job.yml
+      loop: "{{ ['migrate'] + (['migrate-extension'] if openctem_custom_api_image and openctem_custom_api_migrate_command else []) }}"
+      loop_control:
+        loop_var: openctem_job
+      when: not ansible_check_mode
+
     # --wait returns when every service is running/healthy and every
     # one-shot job (migrations, roles) has completed successfully.
     - name: Start or update the stack
@@ -151,6 +160,9 @@
         var: openctem_verify.stdout_lines
       when: openctem_verify is defined and openctem_verify.stdout_lines is defined
 
+    - name: End the migration job before going back
+      ansible.builtin.include_tasks: stop_migrate.yml
+
     - name: Roll back to the previous compose file
       ansible.builtin.copy:
         src: "{{ openctem_root }}/compose.prev.yml"
@@ -160,6 +172,15 @@
         group: root
         mode: '0644'
       when: openctem_compose_before.stat.exists and openctem_compose_changed | bool
+
+    - name: Do not start the previous release while a migration still changes the database
+      ansible.builtin.fail:
+        msg: >-
+          Deploying {{ openctem_version }} failed, and its migration has not ended:
+          {{ [openctem_migrate_stop.stdout | default(''), openctem_migrate_stop.stderr | default('')] | select | join(' ') }}
+          The containers were left as they are. When openctem-migrate-stop succeeds on the server, run
+          playbooks/71-rollback.yml or this play again.
+      when: openctem_migrate_stop.rc != 0
 
     - name: Start the previous release (without its migration job)
       ansible.builtin.include_tasks: start_previous.yml

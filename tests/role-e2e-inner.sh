@@ -88,6 +88,22 @@ grep -q 'failed=0' /e2e/run3.log || { tail -n 60 /e2e/run3.log; exit 1; }
 grep -q "^# OpenCTEM $to\." "$root/compose.yml"
 grep -q 'openctem-signer' "$root/compose.yml"  # the signer is on by default, in both versions
 echo "  upgraded to $to, verify passed"
+
+# A migration's database session that outlives its job: the rollback refuses
+# while it is there, changes nothing, and goes on once it has ended.
+e2e_pg="$(docker ps -q --filter label=com.docker.compose.project=e2e --filter label=com.docker.compose.service=postgres)"
+docker exec -d "$e2e_pg" psql -U openctem_migrator -d openctem -c "SELECT pg_sleep(3600)"
+sleep 2
+session() { docker exec "$e2e_pg" psql -U postgres -qAt -c "SELECT $1 FROM pg_stat_activity WHERE usename = 'openctem_migrator'"; }
+[ "$(session 'count(*)')" -ge 1 ] || { echo "no migrator session to test with"; exit 1; }
+running > /e2e/before.txt
+controller "ansible-playbook -i /e2e/inv/hosts.ini playbooks/71-rollback.yml -e openctem_migrate_stop_timeout=5" > /e2e/run3b.log || true
+tr -s ' \n' ' ' < /e2e/run3b.log | grep -q 'Not rolled back, nothing was changed' || { tail -n 60 /e2e/run3b.log; exit 1; }
+running > /e2e/after.txt
+diff /e2e/before.txt /e2e/after.txt || { echo "a refused rollback changed the installation"; exit 1; }
+[ "$(session 'count(*)')" -ge 1 ] || { echo "the refused rollback ended the session"; exit 1; }
+session 'pg_terminate_backend(pid)' > /dev/null
+echo "  rollback refused while a migration session was there; nothing changed"
 controller "ansible-playbook -i /e2e/inv/hosts.ini playbooks/71-rollback.yml" > /e2e/run4.log || true
 grep -q 'failed=0' /e2e/run4.log || { tail -n 60 /e2e/run4.log; exit 1; }
 grep -q "^# OpenCTEM $from\." "$root/compose.yml" || { echo "rollback did not restore the previous compose file"; exit 1; }

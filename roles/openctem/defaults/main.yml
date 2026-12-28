@@ -319,3 +319,10 @@ openctem_oneshot_services: [gateway-init, datastore-tls, db-roles, db-grants, mi
 openctem_backup_before_upgrade: true
 # Seconds to wait for every service to become healthy.
 openctem_health_timeout: 300
+# Seconds a release's migrations may take, before anything else is restarted.
+# They end by themselves when a table stays busy; this only ends a job that hangs.
+openctem_migrate_timeout: 3600
+# Seconds a rollback waits for PostgreSQL to finish a migration's last statement
+# (an index build is never cut short), and an upgrade for a running backup.
+openctem_migrate_stop_timeout: 1800
+openctem_backup_wait: 7200

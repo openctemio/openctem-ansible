@@ -1,0 +1,41 @@
+---
+# A running pg_dump holds every table, and a migration would wait for it. The
+# timer is off while the release changes (main.yml starts it again, whatever
+# the outcome) and a backup that runs now is waited for.
+# "Enabled" decides, not "running": a play that was cut off leaves the timer
+# stopped, and the next one must bring it back. A timer an operator disabled
+# stays as it is.
+- name: Is the backup timer enabled
+  ansible.builtin.command: systemctl is-enabled openctem-backup.timer  # noqa: command-instead-of-module
+  register: openctem_backup_timer
+  changed_when: false
+  failed_when: false
+
+- name: Stop the backup timer
+  ansible.builtin.systemd_service:
+    name: openctem-backup.timer
+    state: stopped
+  changed_when: false  # main.yml starts it again
+  when: openctem_backup_timer.stdout | default('') | trim == 'enabled'
+
+# openctem-backup holds this lock for its whole run, by the timer or by hand.
+- name: Lock of the backup script
+  ansible.builtin.stat:
+    path: "{{ backup_state_dir | default('/var/lib/openctem-backup') }}/lock"
+  register: openctem_backup_lock
+
+- name: Wait for a running backup
+  ansible.builtin.command:
+    argv: [flock, --wait, "{{ openctem_backup_wait | string }}", "{{ openctem_backup_lock.stat.path }}", 'true']
+  register: openctem_backup_idle
+  changed_when: false
+  failed_when: false
+  when: openctem_backup_lock.stat.exists
+
+- name: No backup runs any more
+  ansible.builtin.assert:
+    that: openctem_backup_idle.rc | default(0) == 0
+    quiet: true
+    fail_msg: >-
+      A backup still runs after {{ openctem_backup_wait }} s (journalctl -u openctem-backup). The release was not
+      changed. Run this play again when the backup has ended.
