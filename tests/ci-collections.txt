@@ -1,0 +1,17 @@
+# The Ansible collections CI installs, from their git repositories by full
+# commit id, so that a Galaxy outage does not stop the checks. Users install
+# from Galaxy with requirements.yml; tests/ci-collections.sh fails when a
+# version there and here differ. When you bump one, resolve the tag
+# (git ls-remote <repository> 'refs/tags/<version>*', the ^{} line when there
+# is one) and compare the files with the published archive's FILES.json.
+#
+# collection, version, repository, commit
+community.general 13.5.0 https://github.com/ansible-collections/community.general.git bbe4fa1a88a60db1000e18982849b4c54fa84fe0
+ansible.posix 2.2.2 https://github.com/ansible-collections/ansible.posix.git e98d9a0756458be1ac710988498000973889075c
+# Its galaxy.yml at the tag 10.6.0 still says 10.5.2, so that is the version
+# ansible-galaxy prints. The files are those of the published 10.6.0.
+devsec.hardening 10.6.0 https://github.com/dev-sec/ansible-collection-hardening.git f5a6c4b652eca494e5ece586b45677ecfb0feec8
+# Only for tests/role-e2e.sh (not in requirements.yml): the connection plugin
+# and the one collection it needs.
+community.docker 5.4.0 https://github.com/ansible-collections/community.docker.git 6be1a09bebd60cb5d07e4f4753b2f393e44fe0e2
+community.library_inventory_filtering_v1 1.1.5 https://github.com/ansible-collections/community.library_inventory_filtering.git 5f70dd8678885157cb186e8b64382a30cab3e12f
