@@ -33,8 +33,17 @@ jobs:
           python-version: "3.13"
       - name: Tools
         run: pip install "$ANSIBLE_CORE" "$ANSIBLE_LINT" "$YAMLLINT"
-      - name: Collections (exact pins)
-        run: ansible-galaxy collection install -r requirements.yml -p ./collections
+      - name: The collections CI installs are the versions of requirements.yml
+        run: tests/ci-collections.sh --check
+      - name: Collections (cache)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: collections
+        with:
+          path: collections
+          key: collections-${{ hashFiles('tests/ci-collections.txt', 'tests/ci-collections.sh') }}
+      - name: Collections (from git, by commit)
+        if: steps.collections.outputs.cache-hit != 'true'
+        run: tests/ci-collections.sh ./collections
       - name: yamllint
         run: yamllint .
       - name: ansible-lint (production profile)
@@ -162,7 +171,15 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install "$ANSIBLE_CORE"
-      - run: ansible-galaxy collection install -r requirements.yml -p ./collections
+      - name: Collections (cache)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: collections
+        with:
+          path: collections
+          key: collections-${{ hashFiles('tests/ci-collections.txt', 'tests/ci-collections.sh') }}
+      - name: Collections (from git, by commit)
+        if: steps.collections.outputs.cache-hit != 'true'
+        run: tests/ci-collections.sh ./collections
       - name: Smoke test
         run: tests/smoke.sh
 
@@ -179,6 +196,14 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install "$ANSIBLE_CORE"
-      - run: ansible-galaxy collection install -r requirements.yml -p ./collections
+      - name: Collections (cache)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: collections
+        with:
+          path: collections
+          key: collections-${{ hashFiles('tests/ci-collections.txt', 'tests/ci-collections.sh') }}
+      - name: Collections (from git, by commit)
+        if: steps.collections.outputs.cache-hit != 'true'
+        run: tests/ci-collections.sh ./collections
       - name: Deploy, idempotence, rollback
         run: tests/role-e2e.sh

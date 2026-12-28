@@ -44,7 +44,9 @@ controller() {
 		pip install -q 'ansible-core>=2.18,<2.19' 'requests' 'docker' > /dev/null 2>&1
 		$1"
 }
-controller "ansible-galaxy collection install community.docker:5.4.0 -p /e2e/testcollections > /dev/null"
+# CI has it in the kit's own collections already (tests/ci-collections.txt).
+[ -d /kit/collections/ansible_collections/community/docker ] ||
+	controller "ansible-galaxy collection install community.docker:5.4.0 -p /e2e/testcollections > /dev/null"
 
 echo "== first deploy"
 controller "ansible-playbook -i /e2e/inv/hosts.ini playbooks/50-openctem.yml" > /e2e/run1.log || true
