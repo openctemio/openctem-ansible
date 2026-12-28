@@ -122,4 +122,5 @@ for name in "${names[@]}"; do
   esac
   echo "    $key: ghcr.io/openctemio/$name@$d"
 done
+echo "not in the entry: add 'migrates_while_serving: true' only after reading every migration since the entry below it (versions.yml says when)"
 echo "then, with the entry in versions.yml: tests/gateway-config.sh $tag   # its gateway accepts these files (CI runs it too)"

@@ -313,6 +313,10 @@ openctem_admin_allowed_cidrs: [127.0.0.0/8, '::1/128', 10.0.0.0/8, 172.16.0.0/12
 
 # One-shot jobs of the compose file (skipped when starting an older release).
 openctem_oneshot_services: [gateway-init, datastore-tls, db-roles, db-grants, migrate, migrate-extension, relay-sensor-enrollment, tenable-connector-enrollment]
+# Long-running services with a database connection of their own (web, console,
+# signer, relay and connector have none: they talk to the API or a socket).
+# Stopped during the migrations of an upgrade, see stop_writers.yml.
+openctem_database_services: [api]
 
 # --- Upgrade ---------------------------------------------------------------------------
 # A backup must succeed before images change on a running installation.

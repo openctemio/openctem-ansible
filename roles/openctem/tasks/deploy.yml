@@ -90,8 +90,12 @@
       changed_when: false
       when: not ansible_check_mode
 
-    # The running release keeps serving meanwhile: only the database and its
-    # one-shot jobs are touched before the migrations have succeeded.
+    - name: Stop what writes to the database, unless the release allows it to go on
+      ansible.builtin.include_tasks: stop_writers.yml
+      when: not ansible_check_mode
+
+    # Beyond that, only the database and its one-shot jobs are touched before
+    # the migrations have succeeded.
     - name: Run the migrations to their end
       ansible.builtin.include_tasks: migrate_job.yml
       loop: "{{ ['migrate'] + (['migrate-extension'] if openctem_custom_api_image and openctem_custom_api_migrate_command else []) }}"
@@ -178,8 +182,12 @@
         msg: >-
           Deploying {{ openctem_version }} failed, and its migration has not ended:
           {{ [openctem_migrate_stop.stdout | default(''), openctem_migrate_stop.stderr | default('')] | select | join(' ') }}
-          The containers were left as they are. When openctem-migrate-stop succeeds on the server, run
-          playbooks/71-rollback.yml or this play again.
+          {% if openctem_writers_stop is defined and openctem_writers_stop is changed %}
+          OpenCTEM is DOWN: this play stopped {{ openctem_database_services | join(', ') }} for the migration and did not start it again.
+          {% else %}The containers were left as they are.
+          {% endif %}
+          Run `sudo openctem-migrate-stop` on the server until it succeeds, then playbooks/71-rollback.yml
+          (-e apply_rollback=true) to start the previous release.
       when: openctem_migrate_stop.rc != 0
 
     - name: Start the previous release (without its migration job)

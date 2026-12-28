@@ -916,24 +916,30 @@ Then set `openctem_version` in your inventory. The play:
    took yourself);
 3. keeps the running compose file as `compose.prev.yml` and the previous
    release's gateway files under `/opt/openctem/releases/<version>`;
-4. pulls the new release and runs its migrations to their end while the
-   previous release keeps serving, then starts the rest. The migrations have
-   their own limit, `openctem_migrate_timeout` (one hour), because they may
-   wait for a busy table or build a large index;
+4. pulls the new release and runs its migrations to their end, then starts
+   the rest. **The API is stopped during the migrations**, so OpenCTEM is
+   down for that time: a migration may move data the previous release still
+   writes. It keeps serving only when every release the upgrade passes is
+   marked `migrates_while_serving` in `versions.yml` (and there are no
+   migrations of a custom image). The migrations have their own limit,
+   `openctem_migrate_timeout` (one hour), because they may wait for a busy
+   table or build a large index;
 5. verifies. **On any failure it restores `compose.prev.yml`**, starts the
    previous release and verifies again.
 
 The daily backup's timer is stopped from step 2 to the end and a backup that
 is running is waited for: a dump holds every table, and the migrations would
 wait for it. The timer starts again whatever the outcome. If the play itself
-is cut off (the SSH connection is lost, Ctrl-C), run it again, or
-`sudo systemctl start openctem-backup.timer`.
+is cut off (the SSH connection is lost, Ctrl-C), the timer and possibly the
+API stay stopped: run the play again.
 
 Before a previous release starts, here and in the manual rollback, the
 migration job is stopped and its database session has to be gone
 (`openctem-migrate-stop`). An index that PostgreSQL is building is waited for,
 up to `openctem_migrate_stop_timeout` (30 minutes); after that the play stops,
-says what is still running and leaves everything as it is.
+says what is still running and starts nothing. If the API was stopped for the
+migrations it stays down until you run `sudo openctem-migrate-stop` with
+success and then the manual rollback.
 
 Manual rollback, for example a problem found after the upgrade:
 

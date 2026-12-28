@@ -1,8 +1,8 @@
 ---
 # Runs one migration job (openctem_job) of the new release to its end, before
-# the rest of the stack is touched: the running release keeps serving, and the
-# job has its own time limit (openctem_migrate_timeout) instead of the one for
-# healthy services. A healthy job may wait minutes for a busy table or build a
+# the rest of the stack is replaced (stop_writers.yml decides whether the
+# previous release serves meanwhile). The job has its own time limit
+# (openctem_migrate_timeout) instead of the one for healthy services. A healthy job may wait minutes for a busy table or build a
 # large index; ending it early would undo a good upgrade.
 - name: "Start the job {{ openctem_job }}"
   ansible.builtin.command:

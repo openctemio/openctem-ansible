@@ -37,6 +37,11 @@
 #   feed_proxy: true       the API knows OPENCTEM_HTTPSEC_FEED_PROXY / _FEED_NO_PROXY (openctem_feed_proxy,
 #                          openctem_feed_no_proxy, <secrets>/feed_proxy_url); older APIs refuse to start
 #                          with them, so the preflight refuses the settings for a release without it.
+#   migrates_while_serving: true  the previous release may keep serving while this release's migrations run.
+#                          Set it by hand, only after reading every migration this release adds to the entry
+#                          below it: none may move, copy or drop data the previous release still writes.
+#                          Without it (the default) an upgrade stops the API before the migrations. An
+#                          upgrade over several entries needs it on each of them.
 openctem_releases:
   v0.36.5:
     admin_plane: true

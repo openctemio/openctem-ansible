@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The migrations of an upgrade: the job has its own time limit and its failure
+# The migrations of an upgrade: the API stops first unless every release passed
+# allows it to serve; the job has its own time limit and its failure
 # is shown; openctem-migrate-stop ends the job and waits for its database
 # session, never cutting an index build short; the backup timer is paused and
 # a running backup waited for. Stub `docker` and `systemctl`: no Docker, no
@@ -58,6 +59,33 @@ part() { # part <task file> [-e k=v ...]
 		-e backup_state_dir="$work/bstate" "$@" > "$work/out" 2>&1
 }
 said() { tr -s ' \n' ' ' < "$work/out" | grep -q -- "$1" || fail "expected in the output: $1"; }
+
+echo "== the previous release serves during the migrations only when every release passed allows it"
+stopped() { # stopped <yes|no> <previous version> <extra JSON> : upgrade to v9.3.0
+	reset
+	printf '%s\n' '{"openctem_version": "v9.3.0", "openctem_prev_version": "'"$2"'", "openctem_compose_changed": true,
+		"openctem_compose_before": {"stat": {"exists": true}}, "openctem_releases": {
+		"v9.10.0": {}, "v9.3.0": {"migrates_while_serving": true}, "v9.2.0": {"migrates_while_serving": true},
+		"v9.1.0": {}, "v9.0.0": {"migrates_while_serving": true}}}' > "$work/vars.json"
+	printf '%s\n' "$3" > "$work/more.json"
+	part stop_writers -e "@$work/vars.json" -e "@$work/more.json" || fail "stop_writers from $2"
+	local got=no
+	grep -q '^docker compose .* stop api$' "$calls" && got=yes
+	[ "$got" = "$1" ] || fail "from '$2' with $3: API stopped: $got, want $1"
+}
+unmarked='{"openctem_releases": {"v9.3.0": {}, "v9.2.0": {"migrates_while_serving": true}}}'
+custom='{"openctem_custom_api_image": "registry.example.com/api", "openctem_custom_api_migrate_command": ["/app/migrate"]}'
+stopped no v9.2.0 '{}'          # marked
+stopped no v9.1.0 '{}'          # two releases passed, both marked
+stopped yes v9.2.0 "$unmarked"
+stopped yes v9.0.0 '{}'         # v9.1.0 is passed and not marked
+stopped yes v8.0.0 '{}'         # not in versions.yml
+stopped yes '' '{}'             # unknown
+stopped yes v9.10.0 '{}'        # back to an older release
+stopped yes v9.2.0 "$custom"    # the custom image's migrations have no mark
+stopped yes v9.2.0 '{"openctem_releases": {"v9.3.0": {"migrates_while_serving": "yes"}, "v9.2.0": {}}}'
+stopped no v9.3.0 "$unmarked"   # the same version again
+stopped no v9.2.0 '{"openctem_releases": {"v9.3.0": {}, "v9.2.0": {}}, "openctem_compose_before": {"stat": {"exists": false}}}'
 
 echo "== the migration job"
 reset; echo 0 > "$s/exit"

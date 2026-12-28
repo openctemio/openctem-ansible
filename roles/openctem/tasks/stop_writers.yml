@@ -1,0 +1,34 @@
+---
+# The previous release may serve during the migrations only when every release
+# this upgrade passes says so (migrates_while_serving in versions.yml).
+# Otherwise its services that write to the database stop first: a migration
+# that copies rows to a new place would lose what is written to the old place
+# meanwhile, without an error.
+- name: Releases this upgrade passes
+  ansible.builtin.set_fact:
+    openctem_passed_releases: >-
+      {{ (openctem_releases | dict2items
+          | selectattr('key', 'version', openctem_prev_version, '>')
+          | selectattr('key', 'version', openctem_version, '<=') | list)
+         if openctem_prev_version in openctem_releases else [] }}
+
+# An unknown previous release and a step back to an older one pass no release,
+# so they stop. The migrations of a custom image carry no mark: they stop too,
+# also at the same version when anything about the stack changed.
+- name: May the previous release serve during the migrations
+  ansible.builtin.set_fact:
+    openctem_serve_while_migrating: >-
+      {{ (openctem_prev_version == openctem_version and not (openctem_custom_migrations and openctem_compose_changed | bool))
+         or (not openctem_custom_migrations and openctem_passed_releases | length > 0
+             and openctem_passed_releases | rejectattr('value.migrates_while_serving', 'defined') | length == 0
+             and openctem_passed_releases | rejectattr('value.migrates_while_serving', 'sameas', true) | length == 0) }}
+  vars:
+    openctem_custom_migrations: "{{ openctem_custom_api_image | length > 0 and openctem_custom_api_migrate_command | length > 0 }}"
+
+- name: Stop the services that write to the database
+  ansible.builtin.command:
+    cmd: "{{ openctem_compose }} stop {{ openctem_database_services | join(' ') }}"
+    chdir: "{{ openctem_root }}"
+  register: openctem_writers_stop
+  changed_when: true
+  when: openctem_compose_before.stat.exists and not openctem_serve_while_migrating | bool
