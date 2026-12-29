@@ -1,0 +1,49 @@
+---
+# Runs one migration job (openctem_job) of the new release to its end, before
+# the rest of the stack is replaced (stop_writers.yml decides whether the
+# previous release serves meanwhile). The job has its own time limit
+# (openctem_migrate_timeout) instead of the one for healthy services. A healthy job may wait minutes for a busy table or build a
+# large index; ending it early would undo a good upgrade.
+- name: "Start the job {{ openctem_job }}"
+  ansible.builtin.command:
+    cmd: >-
+      timeout {{ openctem_health_timeout }}
+      {{ openctem_compose }} up -d {{ '--no-deps ' if openctem_job != 'migrate' else '' }}{{ openctem_job }}
+    chdir: "{{ openctem_root }}"
+  register: openctem_job_up
+  changed_when: "'Recreated' in openctem_job_up.stderr or 'Created' in openctem_job_up.stderr"
+
+- name: "Container of the job {{ openctem_job }}"
+  ansible.builtin.command:
+    cmd: "{{ openctem_compose }} ps -aq {{ openctem_job }}"
+    chdir: "{{ openctem_root }}"
+  register: openctem_job_id
+  changed_when: false
+  failed_when: openctem_job_id.rc != 0 or openctem_job_id.stdout | trim | length == 0
+
+# `docker wait` prints the job's exit code; `timeout` exits 124 at the limit.
+- name: "Wait for the job {{ openctem_job }}"
+  ansible.builtin.command:
+    argv: [timeout, "{{ openctem_migrate_timeout | string }}", docker, wait, "{{ openctem_job_id.stdout | trim }}"]
+  register: openctem_job_end
+  changed_when: false
+  failed_when: false
+
+- name: "Last lines of the job {{ openctem_job }}"
+  ansible.builtin.command:
+    argv: [docker, logs, --tail, '40', "{{ openctem_job_id.stdout | trim }}"]
+  register: openctem_job_log
+  changed_when: false
+  failed_when: false
+  when: openctem_job_end.rc != 0 or openctem_job_end.stdout | trim != '0'
+
+- name: "Result of the job {{ openctem_job }}"
+  ansible.builtin.assert:
+    that: openctem_job_end.rc == 0 and openctem_job_end.stdout | trim == '0'
+    quiet: true
+    fail_msg: >-
+      {{ openctem_job }}
+      {{ ('did not end within ' ~ openctem_migrate_timeout ~ ' s (openctem_migrate_timeout)') if openctem_job_end.rc == 124
+         else ('failed with exit code ' ~ (openctem_job_end.stdout | trim | default('unknown', true))) }}.
+      Its last lines:
+      {{ [openctem_job_log.stdout | default(''), openctem_job_log.stderr | default('')] | select | join('\n') }}

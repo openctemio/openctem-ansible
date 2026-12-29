@@ -286,8 +286,8 @@ What it does, in order:
    refuses stops the play, and so does a check that cannot run (the image cannot
    be pulled); the running installation is not touched;
 5. renders `/opt/openctem/compose.yml` (+ `compose.cloudflared.yml`), pulls,
-   starts with `--wait`: database roles and migrations run as one-shot jobs
-   before the API starts;
+   runs the database roles and migrations to their end as one-shot jobs, then
+   starts the rest with `--wait`;
 6. runs `/usr/local/sbin/openctem-verify`: every service healthy, no port
    published, the gateway routes the console, the API, the sensor and CI
    planes correctly, internal endpoints closed, other host names refused.
@@ -916,9 +916,30 @@ Then set `openctem_version` in your inventory. The play:
    took yourself);
 3. keeps the running compose file as `compose.prev.yml` and the previous
    release's gateway files under `/opt/openctem/releases/<version>`;
-4. pulls and starts the new release; migrations run before the API starts;
+4. pulls the new release and runs its migrations to their end, then starts
+   the rest. **The API is stopped during the migrations**, so OpenCTEM is
+   down for that time: a migration may move data the previous release still
+   writes. It keeps serving only when every release the upgrade passes is
+   marked `migrates_while_serving` in `versions.yml` (and there are no
+   migrations of a custom image). The migrations have their own limit,
+   `openctem_migrate_timeout` (one hour), because they may wait for a busy
+   table or build a large index;
 5. verifies. **On any failure it restores `compose.prev.yml`**, starts the
    previous release and verifies again.
+
+The daily backup's timer is stopped from step 2 to the end and a backup that
+is running is waited for: a dump holds every table, and the migrations would
+wait for it. The timer starts again whatever the outcome. If the play itself
+is cut off (the SSH connection is lost, Ctrl-C), the timer and possibly the
+API stay stopped: run the play again.
+
+Before a previous release starts, here and in the manual rollback, the
+migration job is stopped and its database session has to be gone
+(`openctem-migrate-stop`). An index that PostgreSQL is building is waited for,
+up to `openctem_migrate_stop_timeout` (30 minutes); after that the play stops,
+says what is still running and starts nothing. If the API was stopped for the
+migrations it stays down until you run `sudo openctem-migrate-stop` with
+success and then the manual rollback.
 
 Manual rollback, for example a problem found after the upgrade:
 
@@ -1168,7 +1189,7 @@ requirements.yml         exact collection versions
 inventories/example/     example inventory; copy it outside the repository
 docs/                    Cloudflare, firewall, docs-site page
 scripts/vendor-release.sh   add an OpenCTEM release (reads server/deploy, or api/deploy in releases from before the backend directory rename; the server image is openctem-server from v0.23.0, openctem-api before, both under the key api)
-tests/                   render.yml, vendor-release-layout.sh, gateway-config.sh (a release's gateway accepts the vendored files), console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, recovery-kit.sh, registry-mirror.sh, cloudflared-restart.sh, monitor.sh, backup-status.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
+tests/                   render.yml, vendor-release-layout.sh, gateway-config.sh (a release's gateway accepts the vendored files), console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, recovery-kit.sh, registry-mirror.sh, cloudflared-restart.sh, upgrade-migrations.sh, monitor.sh, backup-status.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
 ```
 
 Tests never touch your workstation's containers: `tests/smoke.sh` and

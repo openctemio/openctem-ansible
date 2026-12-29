@@ -1,0 +1,95 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Ends the migration jobs before an older release starts, so that nothing
+# changes the schema under it: stops their containers and waits until the
+# migrator's database session is gone.
+#   openctem-migrate-stop        exit 0: no job, no session
+#                                exit 1: a session is still there (it is named)
+# An index PostgreSQL is building is waited for, with its job left running:
+# stopping the job would cancel the build and leave an unusable index behind.
+# No database session is ever ended by this script.
+set -u
+ROOT='{{ openctem_root }}'
+PROJECT='{{ openctem_project }}'
+LIMIT="${OPENCTEM_MIGRATE_STOP_TIMEOUT:-{{ openctem_migrate_stop_timeout | int }}}"
+case "$PROJECT" in
+''|{{ openctem_protected_projects | join('|') }}) echo "refusing compose project '$PROJECT'" >&2; exit 64 ;;
+esac
+{% raw %}
+say() { echo "openctem-migrate-stop: $*"; }
+
+# containers <service>: its running containers, by label (never by a compose
+# file: compose.yml may be the older release's by now).
+containers() {
+	docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1"
+}
+jobs_running() { containers migrate; containers migrate-extension; }
+
+# sessions: pid|seconds since its statement began|table whose index is being
+# built, with the phase ("waiting for old snapshots" waits for other sessions).
+# Fails when the database does not answer.
+sessions() {
+	docker exec "$1" psql -X -U postgres -d openctem -qAt -v ON_ERROR_STOP=1 -c "
+		SELECT a.pid, extract(epoch FROM now() - coalesce(a.query_start, a.backend_start))::bigint,
+			CASE WHEN p.pid IS NULL THEN '' ELSE p.relid::regclass || ' (' || p.command || ', ' || p.phase || ')' END
+		FROM pg_stat_activity a LEFT JOIN pg_stat_progress_create_index p USING (pid)
+		WHERE a.usename = 'openctem_migrator' AND a.backend_type = 'client backend'
+		ORDER BY 1" 2> /dev/null
+}
+
+last=""
+once() { [ "$*" = "$last" ] || say "$*"; last="$*"; }
+
+while :; do
+	pg="$(containers postgres)" || { say "ERROR: docker does not answer"; exit 1; }
+	jobs="$(jobs_running)"
+	state=ok
+	rows=""
+	if [ -z "$pg" ]; then
+		state=down
+	else
+		rows="$(sessions "${pg%%$'\n'*}")" || state=silent
+	fi
+	building="$(printf '%s\n' "$rows" | awk -F'|' '$3 != "" { print $3; exit }')"
+	pid="$(printf '%s\n' "$rows" | awk -F'|' 'NR == 1 { print $1 }')"
+
+	if [ -n "$building" ]; then
+		once "PostgreSQL is building an index on $building: waiting for it, up to $LIMIT s"
+	elif [ -n "$jobs" ]; then
+		say "stopping the migration job"
+		for id in $jobs; do
+			docker stop -t 30 "$id" > /dev/null || say "docker stop failed for $id"
+			[ "$(docker inspect -f '{{.State.ExitCode}}' "$id" 2> /dev/null)" != 137 ] ||
+				say "the job did not end within 30 s and was killed"
+		done
+		[ -n "$(jobs_running)" ] || continue
+	elif [ "$state" = down ]; then
+		say "OK: no migration job; the database is not running, so it has no session"
+		exit 0
+	elif [ "$state" = silent ]; then
+		once "the database does not answer: waiting, up to $LIMIT s"
+	elif [ -z "$rows" ]; then
+		say "OK: no migration job and no migration session"
+		exit 0
+	else
+		once "the database still works for the ended job (process $pid): waiting, up to $LIMIT s"
+	fi
+
+	if [ "$SECONDS" -ge "$LIMIT" ]; then
+		if [ -n "$building" ]; then
+			what="PostgreSQL is still building an index on $building"
+		elif [ "$state" = silent ]; then
+			what="the database does not answer, so nobody can tell whether a migration still runs"
+		elif [ -n "$jobs" ]; then
+			what="the migration job cannot be stopped"
+		else
+			what="a migration's database session (process $pid) is still active"
+		fi
+		say "ERROR: $what after $LIMIT s. Nothing was ended by force. Run openctem-migrate-stop again until it succeeds, then roll back"
+		[ -z "$pid" ] ||
+			say "To end it by hand (a half-built index then has to be dropped): docker compose -p $PROJECT -f $ROOT/compose.yml exec postgres psql -U postgres -c 'SELECT pg_terminate_backend($pid)'"
+		exit 1
+	fi
+	sleep 2
+done
+{% endraw %}

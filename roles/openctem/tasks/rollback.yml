@@ -25,6 +25,17 @@
       {{ openctem_prev_compose_raw.content | b64decode
          | regex_findall('(?m)^# OpenCTEM (v[0-9]+\.[0-9]+\.[0-9]+)') | first | default('') }}
 
+- name: End the migration job before going back
+  ansible.builtin.include_tasks: stop_migrate.yml
+
+- name: No migration changes the database any more
+  ansible.builtin.assert:
+    that: openctem_migrate_stop.rc == 0
+    quiet: true
+    fail_msg: >-
+      Not rolled back, nothing was changed.
+      {{ [openctem_migrate_stop.stdout | default(''), openctem_migrate_stop.stderr | default('')] | select | join(' ') }}
+
 - name: Swap compose files (current kept as compose.rolledback.yml)
   ansible.builtin.copy:
     src: "{{ openctem_root }}/{{ item.src }}"

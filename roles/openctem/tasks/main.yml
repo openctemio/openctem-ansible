@@ -57,6 +57,7 @@
     - { src: openctem-bootstrap-admin.sh.j2, dest: openctem-bootstrap-admin }
     - { src: openctem-relay-command.sh.j2, dest: openctem-relay-command }
     - { src: openctem-recovery-kit.sh.j2, dest: openctem-recovery-kit }
+    - { src: openctem-migrate-stop.sh.j2, dest: openctem-migrate-stop }
 
 - name: Generate secrets on the server (values never leave it)
   ansible.builtin.command: /usr/local/sbin/openctem-secrets
@@ -122,12 +123,25 @@
   ansible.builtin.set_fact:
     openctem_is_upgrade: "{{ openctem_prev_version != '' and openctem_prev_version != openctem_version }}"
 
-- name: Backup before an upgrade
-  ansible.builtin.import_tasks: pre_upgrade_backup.yml
-  when: openctem_is_upgrade | bool and openctem_backup_before_upgrade | bool
+- name: Deploy with the backup timer paused
+  block:
+    - name: Pause the backup timer
+      ansible.builtin.import_tasks: backup_pause.yml
+      when: not ansible_check_mode
 
-- name: Deploy
-  ansible.builtin.import_tasks: deploy.yml
+    - name: Backup before an upgrade
+      ansible.builtin.import_tasks: pre_upgrade_backup.yml
+      when: openctem_is_upgrade | bool and openctem_backup_before_upgrade | bool
+
+    - name: Deploy
+      ansible.builtin.import_tasks: deploy.yml
+  always:
+    - name: Start the backup timer again
+      ansible.builtin.systemd_service:
+        name: openctem-backup.timer
+        state: started
+      changed_when: false  # as it was before this play
+      when: openctem_backup_timer.stdout | default('') | trim == 'enabled'
 
 # After a verified deploy: the signer and gateway keys exist by then.
 - name: Recovery kit

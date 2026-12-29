@@ -1,0 +1,17 @@
+---
+# Runs parts of roles/openctem against localhost with stub commands (see
+# tests/upgrade-migrations.sh). Touches no real host.
+- name: Migration steps of roles/openctem
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/openctem_common/defaults/main.yml
+    - ../roles/openctem/defaults/main.yml
+    - ../versions.yml
+    - vars.yml
+  vars:
+    openctem_job: migrate
+  tasks:
+    - name: Run the task file under test
+      ansible.builtin.include_tasks: "../roles/openctem/tasks/{{ part }}.yml"
