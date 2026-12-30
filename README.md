@@ -388,6 +388,16 @@ alert arrives: run the play once with `-e monitoring_disk_warn_percent=1`, start
 the monitor (`sudo systemctl start openctem-monitor`), then run the play again
 without it.
 
+For Telegram and Slack a script does all of it: it asks for the keys, sends a
+test message, saves the settings in your inventory and runs the play.
+
+```bash
+scripts/setup-alerts.sh -i $INV -- -K
+```
+
+It writes the keys to `group_vars/openctem.yml` (mode 0600, not encrypted). To
+keep them in a vault, set them yourself.
+
 Every channel you set gets each alert; one that fails does not stop the others:
 
 | Channel | Settings |
