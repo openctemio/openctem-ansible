@@ -6,7 +6,8 @@
 # platform console's host and the application (or, for an application that is
 # public on purpose, that it answers), that the bypassed sensor path still reaches the API, and that the
 # API sees the visitor's address there (not the tunnel connector's). Alerts go
-# to journald (tag openctem-monitor) and, when configured, to a webhook. Exits 1
+# to journald (tag openctem-monitor) and, when configured, to a webhook, Telegram
+# and e-mail. Exits 1
 # while any alert is active.
 set -uo pipefail
 APP='{{ openctem_app_host }}'
@@ -144,10 +145,10 @@ public_app() {
 		return 0 ;;
 	*) alert "public $APP/login" "https://$APP/login answered '$r' (want the sign-in page)" ;;
 	esac
-	r="$(ask "https://$APP/api/v1/me")"
+	r="$(ask "https://$APP/api/v1/users/me")"
 	case "$r" in
 	401\ *) ;;
-	*) alert "public $APP/api/v1/me" "https://$APP/api/v1/me answered '$r' (want 401 from the API)" ;;
+	*) alert "public $APP/api/v1/users/me" "https://$APP/api/v1/users/me answered '$r' (want 401 from the API)" ;;
 	esac
 }
 # internal_ip <ip>: private, loopback, link-local, shared (CGNAT) or ULA.
@@ -191,7 +192,7 @@ if [ "$EXTERNAL" = yes ]; then
 	if [ "$APP_PROTECTED" = yes ]; then
 		hint=" (public on purpose? then set monitoring_app_behind_proxy: false)"
 		challenged "$APP" / "$hint"
-		challenged "$APP" /api/v1/me "$hint"
+		challenged "$APP" /api/v1/users/me "$hint"
 	else
 		public_app
 	fi
@@ -236,7 +237,7 @@ fi
 
 if [ "${#alerts[@]}" -eq 0 ]; then
 	[ -e "$MSTATE/alerting" ] && info "all checks pass again"
-	rm -f "$MSTATE/alerting" "$MSTATE/sent-webhook" "$MSTATE/sent-email"
+	rm -f "$MSTATE/alerting" "$MSTATE/sent-webhook" "$MSTATE/sent-telegram" "$MSTATE/sent-email"
 	exit 0
 fi
 : > "$MSTATE/alerting"
@@ -275,7 +276,32 @@ if [ -n "$WEBHOOK_URL" ]; then
 	fi
 fi
 
-# Email notification (second channel).
+# Telegram: a bot writes to one chat. The token is part of the address, so it
+# goes to curl on stdin like the webhook's. A message holds 4096 characters.
+TELEGRAMF=/etc/openctem/monitor-telegram.env
+if [ -r "$TELEGRAMF" ]; then
+	TELEGRAM_BOT_TOKEN="" TELEGRAM_CHAT_ID=""
+	# shellcheck disable=SC1090
+	. "$TELEGRAMF"
+	if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+		destination=yes
+		if due telegram; then
+			body=$(mktemp "$MSTATE/body.XXXXXX")
+			printf '%s\n' "$(hostname): ${#alerts[@]} OpenCTEM alert(s)" "${alerts[@]}" |
+				CHAT="$TELEGRAM_CHAT_ID" python3 -c 'import json,os,sys
+t = sys.stdin.read()
+print(json.dumps({"chat_id": os.environ["CHAT"], "text": t if len(t) <= 4000 else t[:3990] + " (cut)"}))' > "$body"
+			if send_request "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" -H 'Content-Type: application/json' --data-binary @"$body"; then
+				told telegram
+			else
+				logger -t openctem-monitor -p user.err -- "Telegram delivery failed, next try on the next run"
+			fi
+			rm -f "$body"
+		fi
+	fi
+fi
+
+# Email notification.
 EMAILF=/etc/openctem/monitor-email.env
 if [ -r "$EMAILF" ]; then
 	EMAIL_TO="" EMAIL_FROM=""

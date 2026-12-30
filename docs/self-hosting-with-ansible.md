@@ -58,7 +58,7 @@ flowchart LR
 5. Create the first administrator on the VM's console with
    `sudo openctem-bootstrap-admin`. The one-time credentials are shown only
    there.
-6. Run the acceptance tests: the console and `/api/v1/me` are challenged by
+6. Run the acceptance tests: the console and `/api/v1/users/me` are challenged by
    Access, the sensor path answers 401 without a key, and the VM publishes no
    port.
 

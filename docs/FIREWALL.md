@@ -237,7 +237,7 @@ is no boundary against root on the host: host security comes first.
 | API container → private LAN address, `169.254.169.254`, the host (policy `restricted`) | dropped (an allow-listed destination works) |
 | API container → internet, postgres, redis | works |
 | Browser → `https://<app host>/` | Access login, then OpenCTEM |
-| Browser → `https://<app host>/api/v1/me` without Access | Access challenge |
+| Browser → `https://<app host>/api/v1/users/me` without Access | Access challenge |
 | Sensor → `https://<app host>/api/v2/sensor/*` | reaches the API, no Access; 401 without a key |
 | CI → `https://<app host>/api/v1/ci/oidc/exchange` and `/api/v1/ci/runs/*` | reaches the API, no Access; needs OIDC/run token |
 | Any host name other than the app host, through the tunnel | 404 from the gateway |

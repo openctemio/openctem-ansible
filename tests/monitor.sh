@@ -51,6 +51,7 @@ code="${answer%% *}" redirect=""
 case "$url" in
 https://hooks.example/*) echo "webhook ${code:-200} $([ -z "$data" ] || cat "$data")" >> "$STUB/sent" ;;
 https://beat.example/*) echo "heartbeat" >> "$STUB/sent" ;;
+https://api.telegram.org/bot1:key/sendMessage) echo "telegram ${code:-200} $(cat "$data")" >> "$STUB/sent" ;;
 esac
 [ "$code" != none ] || { [ -z "$fmt" ] || printf '000'; exit 7; }
 fmt="${fmt//'%{http_code}'/${code:-200}}"
@@ -135,10 +136,11 @@ alerted() { grep ' ALERT ' "$STUB/journal" | grep -F -- "$1" > /dev/null || bad 
 quiet() { [ "$rc" = 0 ] && [ "$(alerts)" = 0 ] || bad "$1: exit $rc, $(cat "$STUB/journal")"; }
 webhook() { echo "WEBHOOK_URL=https://hooks.example/x" > "$host/etc/monitor.env"; }
 heartbeat() { echo "DEADMAN_URL=https://beat.example/b" > "$host/etc/monitor-deadman.env"; }
+telegram() { printf "TELEGRAM_BOT_TOKEN=1:key\nTELEGRAM_CHAT_ID=-100\n" > "$host/etc/monitor-telegram.env"; }
 mailto() { printf 'EMAIL_TO=ops@example.com\nEMAIL_FROM=monitor@example.com\n' > "$host/etc/monitor-email.env"; }
 challenge='302 https://team.cloudflareaccess.com/login'
 protect() { for p in "$@"; do answer "$p" "$challenge"; done; }
-open_app() { answer "$app/" "307 $app/login"; answer "$app/login" 200; answer "$app/api/v1/me" 401; }
+open_app() { answer "$app/" "307 $app/login"; answer "$app/login" 200; answer "$app/api/v1/users/me" 401; }
 
 # --- Which addresses must be challenged.
 scene public-admin; open_app; protect "$admin/" "$admin/login"; run
@@ -147,27 +149,27 @@ quiet "a public application with a protected console is healthy"
 scene public-admin; open_app; answer "$admin/" 200; protect "$admin/login"; run
 alerted "$admin/" "a console without the challenge"
 
-scene public-admin; answer "$app/login" 502; answer "$app/api/v1/me" 401; protect "$admin/" "$admin/login"; run
+scene public-admin; answer "$app/login" 502; answer "$app/api/v1/users/me" 401; protect "$admin/" "$admin/login"; run
 alerted "$app/login" "a public application that does not answer"
 
-scene public-admin; answer "$app/login" 200; answer "$app/api/v1/me" 502; protect "$admin/" "$admin/login"; run
-alerted "$app/api/v1/me" "a public application whose API does not answer"
+scene public-admin; answer "$app/login" 200; answer "$app/api/v1/users/me" 502; protect "$admin/" "$admin/login"; run
+alerted "$app/api/v1/users/me" "a public application whose API does not answer"
 
-scene public-admin; protect "$app/login" "$app/api/v1/me" "$admin/" "$admin/login"; run
+scene public-admin; protect "$app/login" "$app/api/v1/users/me" "$admin/" "$admin/login"; run
 alerted "monitoring_app_behind_proxy" "an application said to be public that is behind the proxy"
 
-scene protected; answer "$app/" 200; protect "$app/api/v1/me"; run
+scene protected; answer "$app/" 200; protect "$app/api/v1/users/me"; run
 alerted "$app/" "the default keeps the check of the application"
 
-scene protected; protect "$app/" "$app/api/v1/me"; run
+scene protected; protect "$app/" "$app/api/v1/users/me"; run
 quiet "a protected application is healthy"
 ! grep -q admin.example.com "$STUB/args" || bad "a console address is asked although none is set"
 
-scene protected-admin; protect "$app/" "$app/api/v1/me" "$admin/login"; answer "$admin/" 200; run
+scene protected-admin; protect "$app/" "$app/api/v1/users/me" "$admin/login"; answer "$admin/" 200; run
 alerted "$admin/" "the console is also checked when the application is protected"
 
 # --- Heartbeat on every run.
-healthy() { protect "$app/" "$app/api/v1/me"; }
+healthy() { protect "$app/" "$app/api/v1/users/me"; }
 scene protected; healthy; webhook; heartbeat; echo 90 > "$STUB/disk"
 for _ in 1 2 3 4; do run; later 300; done
 sent heartbeat 4 "an alert stands for four runs"
@@ -197,6 +199,20 @@ printf 'WEBHOOK_URL=$'"'"'https://hooks.example/x\\nurl = "https://other.example
 run
 sent mail 1 "a webhook URL with a line break does not stop the e-mail"
 ! grep -q 'other.example' "$STUB/args" "$STUB/sent" || bad "a line break in the webhook URL reached curl"
+
+# --- Telegram: told like the webhook, on its own, and never on a command line.
+scene protected; healthy; telegram; webhook; mailto; echo 90 > "$STUB/disk"
+answer https://api.telegram.org/bot1:key/sendMessage 401; run
+later 300; answer https://api.telegram.org/bot1:key/sendMessage 200; run; later 300; run
+sent telegram 2 "a refused Telegram message is tried again until it is taken"
+sent webhook 1 "a refused Telegram message does not repeat the webhook"
+sent mail 1 "a refused Telegram message does not repeat the e-mail"
+grep '^telegram 200' "$STUB/sent" | grep '"chat_id": "-100"' | grep '90%' > /dev/null || bad "the Telegram message lacks the chat or the alert"
+! grep -q 'bot1:key' "$STUB/args" "$STUB/journal" || bad "the Telegram token is on curl's command line or in the journal"
+! grep -q 'nobody was told' "$STUB/journal" || bad "Telegram does not count as a destination"
+scene protected; healthy; telegram; ln -s "$host/openctem-verify" "$host/sbin/openctem-verify"; : > "$host/units/openctem-monitor.timer"
+"$host/openctem-verify" > "$host/out" 2>&1 || true
+! grep -q 'no destination' "$host/out" || bad "verify warns although Telegram is set"
 
 # --- A changing number is the same alert; another alert is a new one.
 scene protected; healthy; webhook; : > "$host/units/openctem-backup.service"

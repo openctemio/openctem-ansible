@@ -235,7 +235,7 @@ API's `client_ip` is an internal address.
 H=https://ctem.example.com
 # Console and user API: Access challenges an anonymous request (302 to <team>.cloudflareaccess.com).
 curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' $H/
-curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' $H/api/v1/me
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' $H/api/v1/users/me
 curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' $H/api/v1/admin/health
 # Sensor and CI paths: no Access challenge, and still refused without credentials.
 curl -s -o /dev/null -w '%{http_code}\n' $H/api/v2/sensor/hello                                    # 401
@@ -250,7 +250,7 @@ curl -m 5 http://HOST_ADDRESS:80/ ; curl -m 5 -k https://HOST_ADDRESS:443/   # c
 | Test | Expected |
 |---|---|
 | Anonymous browser → `https://ctem.example.com/` | Access login page |
-| Anonymous `GET /api/v1/me` | 302 to Access (or 403 with a service-token-only policy) |
+| Anonymous `GET /api/v1/users/me` | 302 to Access (or 403 with a service-token-only policy) |
 | Disallowed identity signs in to Access | Access denies |
 | Allowed identity + MFA | OpenCTEM sign-in page |
 | `GET /api/v2/sensor/hello` without a key | **401 from OpenCTEM**, no Access page |

@@ -37,7 +37,11 @@ monitoring_aide_check: true
 # resolvable where facts are not gathered, such as tests/render.yml.
 monitoring_aide_conf: >-
   {{ '/etc/aide/aide.conf' if ansible_os_family | default('Debian') == 'Debian' else '/etc/aide.conf' }}
-# Second alerting channel (email). Empty = disabled.
+# Telegram: the token of a bot (from @BotFather) and the id of the chat it writes
+# to. Both or neither; empty = disabled. The token is a credential.
+monitoring_telegram_bot_token: ''
+monitoring_telegram_chat_id: ''
+# Email channel. Empty = disabled. The host needs a sendmail command.
 monitoring_email_to: ''
 monitoring_email_from: "openctem-monitor@{{ inventory_hostname }}"
 # Heartbeat (dead-man's-switch): GET this URL on every run, also while an alert

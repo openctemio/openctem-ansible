@@ -63,6 +63,9 @@ backup_wal_prune: false
 # Without one, alerts stay in the server's journal and nobody is told (the play
 # and openctem-verify warn about it).
 monitoring_webhook_url: "{{ vault_monitoring_webhook_url | default('') }}"
+# Telegram, on its own or beside the webhook. The token goes into the vault too.
+# monitoring_telegram_bot_token: "{{ vault_monitoring_telegram_bot_token }}"
+# monitoring_telegram_chat_id: '-1001234567890'
 # The monitor expects the access proxy's challenge on the application's address.
 # Only for an application that is public on purpose:
 # monitoring_app_behind_proxy: false
@@ -76,7 +79,7 @@ monitoring_webhook_url: "{{ vault_monitoring_webhook_url | default('') }}"
 # os_baseline_remote_syslog: siem.example.com   # centralized log shipping
 # os_baseline_remote_syslog_port: 514
 # monitoring_deadman_url: https://hc.example.com/ping/xxxx  # heartbeat, requested on every run
-# monitoring_email_to: soc@example.com  # second alerting channel
+# monitoring_email_to: soc@example.com  # e-mail, needs a sendmail command on the host
 
 # --- Rocky Linux 9 (uncomment when targeting Rocky/Alma/RHEL 9) -------------------
 # The Docker package versions below are for Rocky 9. Find the latest with:
