@@ -43,6 +43,19 @@
 #                          Without it (the default) an upgrade stops the API before the migrations. An
 #                          upgrade over several entries needs it on each of them.
 openctem_releases:
+  v0.38.2:
+    admin_plane: true
+    console_db_role: true
+    console_service: true
+    relay_tokens: true
+    admin_audit_sink_removed: true
+    feed_proxy: true
+    connector_token: true
+    api: ghcr.io/openctemio/openctem-server@sha256:cb5f18aac5fda94a168b7660a1435f431b0795f7af0996b4c7b7b4a7fc8d1ed2
+    web: ghcr.io/openctemio/openctem-web@sha256:431516ed147b29dd052b7f3ac154d0b35e0bc99b553a0ff1e311324c057266cd
+    gateway: ghcr.io/openctemio/openctem-gateway@sha256:935ec02a07361f8ca6ba1f64f04303cef3de89af7a36c50aec1c08ef1804b7db
+    migrations: ghcr.io/openctemio/migrations@sha256:42d777e62266372bc52294f305b57da0c827758f519273cbf7ede9a409f76c44
+    console: ghcr.io/openctemio/openctem-console@sha256:073edd9589f2243aa6ef1daa164ef5a05dfe82311372f7b749ae7d44e7b79c61
   v0.38.1:
     admin_plane: true
     console_db_role: true
