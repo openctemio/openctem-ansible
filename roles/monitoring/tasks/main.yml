@@ -5,6 +5,18 @@
     that: monitoring_app_behind_proxy | string | lower in ['true', 'false', 'yes', 'no']
     fail_msg: 'monitoring_app_behind_proxy must be true (the application is behind the access proxy) or false (public on purpose).'
 
+- name: The Telegram settings
+  ansible.builtin.assert:
+    that:
+      - (monitoring_telegram_bot_token | string | length > 0) == (monitoring_telegram_chat_id | string | length > 0)
+      - monitoring_telegram_bot_token | string is match('^([0-9]+:[A-Za-z0-9_-]+)?$')
+      - monitoring_telegram_chat_id | string is match('^(-?[0-9]+|@[A-Za-z0-9_]+)?$')
+    fail_msg: >-
+      Set both monitoring_telegram_bot_token (digits, a colon and the key, as @BotFather gives it) and
+      monitoring_telegram_chat_id (a number, or @channelname), or neither.
+    quiet: true
+  no_log: true
+
 - name: Tools (Debian)
   ansible.builtin.apt:
     name: [curl, openssl]
@@ -49,6 +61,25 @@
     path: /etc/openctem/monitor.env
     state: absent
   when: monitoring_webhook_url | length == 0
+
+# The bot token is a credential: root-only file, never logged.
+- name: Telegram settings
+  ansible.builtin.copy:
+    dest: /etc/openctem/monitor-telegram.env
+    content: |
+      TELEGRAM_BOT_TOKEN={{ monitoring_telegram_bot_token | string | quote }}
+      TELEGRAM_CHAT_ID={{ monitoring_telegram_chat_id | string | quote }}
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  when: monitoring_telegram_bot_token | string | length > 0
+
+- name: No Telegram configured
+  ansible.builtin.file:
+    path: /etc/openctem/monitor-telegram.env
+    state: absent
+  when: monitoring_telegram_bot_token | string | length == 0
 
 - name: Dead-man's-switch URL
   ansible.builtin.copy:
@@ -131,5 +162,8 @@
   ansible.builtin.debug:
     msg: >-
       WARNING: no destination set for alerts. The monitor runs, but its alerts stay in the journal of this server
-      and nobody is told. Set monitoring_webhook_url (README, "Backups and monitoring") and run this play again.
-  when: monitoring_webhook_url | length == 0 and monitoring_email_to | length == 0
+      and nobody is told. Set monitoring_webhook_url or Telegram (README, "Backups and monitoring") and run this play again.
+  when:
+    - monitoring_webhook_url | length == 0
+    - monitoring_email_to | length == 0
+    - monitoring_telegram_bot_token | string | length == 0

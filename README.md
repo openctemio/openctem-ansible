@@ -388,6 +388,14 @@ alert arrives: run the play once with `-e monitoring_disk_warn_percent=1`, start
 the monitor (`sudo systemctl start openctem-monitor`), then run the play again
 without it.
 
+Every channel you set gets each alert; one that fails does not stop the others:
+
+| Channel | Settings |
+|---|---|
+| Slack, Mattermost, Teams and others that take `{"text": "..."}` | `monitoring_webhook_url` |
+| Telegram | `monitoring_telegram_bot_token` (from @BotFather) and `monitoring_telegram_chat_id`; add the bot to the chat first |
+| E-mail | `monitoring_email_to`; the host needs a `sendmail` command |
+
 - A message leaves when an alert appears or clears while others stand, and every
   `monitoring_repeat_seconds` (one hour) while it stands. A figure that moves (a
   disk from 90 to 91 %) is not a new alert.
