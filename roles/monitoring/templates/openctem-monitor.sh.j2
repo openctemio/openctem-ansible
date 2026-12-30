@@ -144,10 +144,10 @@ public_app() {
 		return 0 ;;
 	*) alert "public $APP/login" "https://$APP/login answered '$r' (want the sign-in page)" ;;
 	esac
-	r="$(ask "https://$APP/api/v1/me")"
+	r="$(ask "https://$APP/api/v1/users/me")"
 	case "$r" in
 	401\ *) ;;
-	*) alert "public $APP/api/v1/me" "https://$APP/api/v1/me answered '$r' (want 401 from the API)" ;;
+	*) alert "public $APP/api/v1/users/me" "https://$APP/api/v1/users/me answered '$r' (want 401 from the API)" ;;
 	esac
 }
 # internal_ip <ip>: private, loopback, link-local, shared (CGNAT) or ULA.
@@ -191,7 +191,7 @@ if [ "$EXTERNAL" = yes ]; then
 	if [ "$APP_PROTECTED" = yes ]; then
 		hint=" (public on purpose? then set monitoring_app_behind_proxy: false)"
 		challenged "$APP" / "$hint"
-		challenged "$APP" /api/v1/me "$hint"
+		challenged "$APP" /api/v1/users/me "$hint"
 	else
 		public_app
 	fi

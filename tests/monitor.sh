@@ -138,7 +138,7 @@ heartbeat() { echo "DEADMAN_URL=https://beat.example/b" > "$host/etc/monitor-dea
 mailto() { printf 'EMAIL_TO=ops@example.com\nEMAIL_FROM=monitor@example.com\n' > "$host/etc/monitor-email.env"; }
 challenge='302 https://team.cloudflareaccess.com/login'
 protect() { for p in "$@"; do answer "$p" "$challenge"; done; }
-open_app() { answer "$app/" "307 $app/login"; answer "$app/login" 200; answer "$app/api/v1/me" 401; }
+open_app() { answer "$app/" "307 $app/login"; answer "$app/login" 200; answer "$app/api/v1/users/me" 401; }
 
 # --- Which addresses must be challenged.
 scene public-admin; open_app; protect "$admin/" "$admin/login"; run
@@ -147,27 +147,27 @@ quiet "a public application with a protected console is healthy"
 scene public-admin; open_app; answer "$admin/" 200; protect "$admin/login"; run
 alerted "$admin/" "a console without the challenge"
 
-scene public-admin; answer "$app/login" 502; answer "$app/api/v1/me" 401; protect "$admin/" "$admin/login"; run
+scene public-admin; answer "$app/login" 502; answer "$app/api/v1/users/me" 401; protect "$admin/" "$admin/login"; run
 alerted "$app/login" "a public application that does not answer"
 
-scene public-admin; answer "$app/login" 200; answer "$app/api/v1/me" 502; protect "$admin/" "$admin/login"; run
-alerted "$app/api/v1/me" "a public application whose API does not answer"
+scene public-admin; answer "$app/login" 200; answer "$app/api/v1/users/me" 502; protect "$admin/" "$admin/login"; run
+alerted "$app/api/v1/users/me" "a public application whose API does not answer"
 
-scene public-admin; protect "$app/login" "$app/api/v1/me" "$admin/" "$admin/login"; run
+scene public-admin; protect "$app/login" "$app/api/v1/users/me" "$admin/" "$admin/login"; run
 alerted "monitoring_app_behind_proxy" "an application said to be public that is behind the proxy"
 
-scene protected; answer "$app/" 200; protect "$app/api/v1/me"; run
+scene protected; answer "$app/" 200; protect "$app/api/v1/users/me"; run
 alerted "$app/" "the default keeps the check of the application"
 
-scene protected; protect "$app/" "$app/api/v1/me"; run
+scene protected; protect "$app/" "$app/api/v1/users/me"; run
 quiet "a protected application is healthy"
 ! grep -q admin.example.com "$STUB/args" || bad "a console address is asked although none is set"
 
-scene protected-admin; protect "$app/" "$app/api/v1/me" "$admin/login"; answer "$admin/" 200; run
+scene protected-admin; protect "$app/" "$app/api/v1/users/me" "$admin/login"; answer "$admin/" 200; run
 alerted "$admin/" "the console is also checked when the application is protected"
 
 # --- Heartbeat on every run.
-healthy() { protect "$app/" "$app/api/v1/me"; }
+healthy() { protect "$app/" "$app/api/v1/users/me"; }
 scene protected; healthy; webhook; heartbeat; echo 90 > "$STUB/disk"
 for _ in 1 2 3 4; do run; later 300; done
 sent heartbeat 4 "an alert stands for four runs"
