@@ -113,6 +113,8 @@ jobs:
         run: tests/bootstrap-admin.sh "$RUNNER_TEMP/render"
       - name: Monitor (which addresses must be challenged, heartbeat, delivery, warning without a destination)
         run: tests/monitor.sh "$RUNNER_TEMP/monitor"
+      - name: Alert setup script (stub curl, what is sent, saved and refused)
+        run: tests/setup-alerts.sh "$RUNNER_TEMP/setup-alerts"
       - name: Backup status and health addresses for the platform console (rendering, stub docker)
         run: tests/backup-status.sh "$RUNNER_TEMP/backup-status"
       - name: shellcheck (rendered scripts and test scripts)
