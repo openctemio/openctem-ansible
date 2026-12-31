@@ -1,0 +1,12 @@
+---
+# Runs roles/openctem/tasks/old_images.yml against localhost with a stub
+# `docker` (see tests/old-images.sh). Touches no real host.
+- name: Old images of roles/openctem
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Run the task file under test
+      ansible.builtin.include_role:
+        name: openctem
+        tasks_from: old_images.yml

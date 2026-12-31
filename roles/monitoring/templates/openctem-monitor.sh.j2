@@ -47,10 +47,18 @@ if [ -x /usr/local/sbin/openctem-verify ]; then
 	done <<< "$out"
 fi
 
-# 2. Disk.
-for m in / /var/lib/docker; do
+# 2. Disk. Also where Docker keeps its data when that is another disk: a moved
+# data-root, or containerd's directory, which holds the images of newer installs.
+seen=" "
+data_root="$(docker info --format '{{.DockerRootDir}}' 2> /dev/null || true)"
+for m in / /var/lib/docker "$data_root" /var/lib/containerd; do
 	[ -d "$m" ] || continue
-	use="$(df -P "$m" | awk 'NR==2 { sub(/%/, "", $5); print $5 }')"
+	read -r use mount <<< "$(df -P "$m" | awk 'NR==2 { sub(/%/, "", $5); print $5, $6 }')"
+	case "$m" in
+	/ | /var/lib/docker) ;;
+	*) case "$seen" in *" $mount "*) continue ;; esac ;;
+	esac
+	seen="$seen$mount "
 	[ -n "$use" ] && [ "$use" -ge "$DISK_WARN" ] && alert "disk $m" "disk $m at ${use}% (warn ${DISK_WARN}%)"
 done
 

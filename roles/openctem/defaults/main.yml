@@ -319,6 +319,11 @@ openctem_oneshot_services: [gateway-init, datastore-tls, db-roles, db-grants, mi
 openctem_database_services: [api]
 
 # --- Upgrade ---------------------------------------------------------------------------
+# After a verified deploy, images of releases older than the last N are removed:
+# N counts the running release, so 3 keeps it and two to go back to. Only the
+# release images pinned in versions.yml (registry included); never one a
+# container or a compose file (rollback) uses. 0 or false: remove nothing.
+openctem_keep_versions: 3
 # A backup must succeed before images change on a running installation.
 openctem_backup_before_upgrade: true
 # Seconds to wait for every service to become healthy.
