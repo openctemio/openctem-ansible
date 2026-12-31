@@ -192,6 +192,21 @@ play || fail "a broken docker failed the play"
 said 'WARNING: old images were not removed'
 [ "$(removals)" = 0 ] || fail "removed without knowing what is in use"
 
+echo "== a long release list (more than one command-line argument may hold)"
+python3 - "$work" <<'PY'
+import json, sys
+v = json.load(open(sys.argv[1] + "/vars.json"))
+for n in range(700):
+    v["openctem_releases"]["v8.0.%d" % n] = {k: "ghcr.io/openctemio/openctem-%s@sha256:%s%060d" % (name, k[0] * 4, n)
+                                            for k, name in (("api", "server"), ("web", "web"))}
+assert len(json.dumps(v["openctem_releases"])) > 150000
+json.dump(v, open(sys.argv[1] + "/big.json", "w"))
+PY
+host 0 1 2 3 4
+play -e "@$work/big.json" -e openctem_registry_mirror=registry.example.com/mirror || fail "the play"
+said 'Removed 3 old image(s),'
+gone "$(ref v9.0.0 api)"
+
 echo "== only after a verified deploy: a failed one ends before this step"
 python3 - "$kit/roles/openctem/tasks" <<'PY' || fail "the step is not after the verified deploy"
 import sys, yaml

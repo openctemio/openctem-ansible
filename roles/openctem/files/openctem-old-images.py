@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Managed by Ansible (roles/openctem). Removes the images of old OpenCTEM
-# releases after a verified deploy. Read from stdin by the role; the one
-# argument is a JSON object:
+# releases after a verified deploy. The role runs it with python3 -c; stdin is
+# one JSON object:
 #   repositories  repositories whose images may go (exact, registry included)
 #   digests       {"repository@sha256:...": ["vX.Y.Z", ...]} from versions.yml
 #   running       the release just deployed
@@ -141,4 +141,4 @@ def main(config):
 
 
 if __name__ == "__main__":
-    print(json.dumps(main(json.loads(sys.argv[1]))))
+    print(json.dumps(main(json.load(sys.stdin))))

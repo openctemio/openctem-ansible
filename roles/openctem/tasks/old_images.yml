@@ -25,17 +25,20 @@
 
     - name: Remove images of old releases
       ansible.builtin.command:
+        # The script is the argument, the list comes on stdin: it grows with every
+        # release and one argument holds 128 KB at most.
         argv:
           - python3
-          - "-"
-          - >-
-            {{ {'repositories': openctem_image_digests.keys() | map('regex_replace', '@.*$', '') | unique | list,
-                'digests': openctem_image_digests,
-                'running': openctem_version,
-                'keep': openctem_keep_versions | int,
-                'root': openctem_root,
-                'dry_run': ansible_check_mode} | to_json }}
-        stdin: "{{ lookup('ansible.builtin.file', 'openctem-old-images.py') }}"
+          - -c
+          - "{{ lookup('ansible.builtin.file', 'openctem-old-images.py') }}"
+        stdin: >-
+          {{ {'repositories': openctem_image_digests.keys() | map('regex_replace', '@.*$', '') | unique | list,
+              'digests': openctem_image_digests,
+              'running': openctem_version,
+              'keep': openctem_keep_versions | int,
+              'root': openctem_root,
+              'dry_run': ansible_check_mode} | to_json }}
+        expand_argument_vars: false
       register: openctem_old_images_run
       check_mode: false
       changed_when: openctem_old_images_run.rc == 0 and (openctem_old_images_run.stdout | from_json).removed > 0
