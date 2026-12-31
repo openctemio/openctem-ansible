@@ -212,6 +212,23 @@ client_address() {
 		alert client-address-internal "client address: the API sees tunnelled requests as $ip, an internal address; audit addresses and per-address limits are wrong (README, Troubleshooting: client address)"
 	fi
 }
+# edge_certificate: a certificate that cannot be read is not one that expires,
+# so the two are told apart; an unread one is asked for once more, as in ask.
+read_certificate() { CERT="$(timeout 15 openssl s_client -connect "$APP:443" -servername "$APP" < /dev/null 2> /dev/null | openssl x509 2> /dev/null)"; }
+edge_certificate() {
+	local CERT=""
+	read_certificate
+	if [ -z "$CERT" ] && [ "$SILENT" = no ]; then
+		sleep "$RETRY_AFTER"
+		read_certificate
+		[ -z "$CERT" ] || echo "no certificate from $APP, read when asked again" >&2
+	fi
+	if [ -z "$CERT" ]; then
+		alert edge-certificate-unread "edge certificate of $APP could not be read (no answer, not an expiry)"
+	elif ! openssl x509 -noout -checkend "$CERT_WARN" <<< "$CERT" > /dev/null 2>&1; then
+		alert edge-certificate "edge certificate of $APP expires within $(( CERT_WARN / 86400 )) days ($(openssl x509 -noout -enddate <<< "$CERT" 2> /dev/null))"
+	fi
+}
 if [ "$EXTERNAL" = yes ]; then
 	# The platform console's own host is never public.
 	if [ -n "$ADMIN" ]; then
@@ -229,9 +246,7 @@ if [ "$EXTERNAL" = yes ]; then
 	ask "https://$APP/api/v2/sensor/hello"
 	[ "${ANSWER%% *}" = 401 ] || alert sensor-path "sensor path https://$APP/api/v2/sensor/hello answered '${ANSWER% }' (want 401: tunnel down, or Access bypass missing)"
 	client_address
-	if ! echo | openssl s_client -connect "$APP:443" -servername "$APP" 2> /dev/null | openssl x509 -noout -checkend "$CERT_WARN" > /dev/null 2>&1; then
-		alert edge-certificate "edge certificate of $APP expires within $(( CERT_WARN / 86400 )) days or could not be read"
-	fi
+	edge_certificate
 fi
 
 # 5. Tell the outside that the monitor runs, then tell people.

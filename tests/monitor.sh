@@ -89,9 +89,19 @@ stub logger <<'S'
 #!/usr/bin/env bash
 echo "$*" >> "$STUB/journal"
 S
+# A certificate far from its end, unless the file "cert-old" is there; each line
+# of "cert-silent" is one connection without an answer.
 stub openssl <<'S'
 #!/usr/bin/env bash
-exec cat > /dev/null
+in="$(cat)"
+case "$*" in
+s_client*)
+	if [ -s "$STUB/cert-silent" ]; then sed -i 1d "$STUB/cert-silent"; exit 1; fi
+	echo certificate ;;
+*-checkend*) [ -n "$in" ] && [ ! -e "$STUB/cert-old" ] ;;
+*-enddate*) echo "notAfter=Jan  5 00:00:00 2027 GMT" ;;
+*) [ -n "$in" ] && echo "$in" ;;
+esac
 S
 # The gateway answers as a healthy stack does; api and postgres are its
 # services, a file "stopped" names the ones without a running container; a file
@@ -275,6 +285,16 @@ scene protected; healthy; webhook; echo 90 > "$STUB/disk"; run
 later 300; echo 10 > "$STUB/disk"; run; [ "$rc" = 0 ] || bad "a cleared alert still fails the unit"
 later 300; echo 90 > "$STUB/disk"; run
 sent webhook 2 "an alert that came back"
+
+# --- The certificate: one unread answer is not an alert, two are, and an
+# unread certificate is never called one that expires.
+scene protected; healthy; webhook; echo x > "$STUB/cert-silent"; run
+quiet "a certificate read on the second try"
+scene protected; healthy; webhook; printf 'x\nx\n' > "$STUB/cert-silent"; run
+alerted "edge certificate of ctem.example.com could not be read" "a certificate that cannot be read"
+! grep -q 'expires within' "$host/out" || bad "an unread certificate is called one that expires"
+scene protected; healthy; webhook; : > "$STUB/cert-old"; run
+alerted "expires within 14 days (notAfter=" "a certificate near its end"
 
 # --- A stopped database is told although the application cannot tell it.
 scene protected; healthy; webhook; ln -s "$host/openctem-verify" "$host/sbin/openctem-verify"; run
