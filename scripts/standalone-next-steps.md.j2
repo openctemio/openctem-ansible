@@ -120,6 +120,20 @@ Run it on the console or an interactive SSH session. The credentials are
 printed once and the service keeps no log of them, so do not redirect the
 output.
 
+{% if openctem_releases[openctem_version].relay_tokens | default(false) | bool %}
+## Feed relay on another host
+
+If the platform makes no outbound feed requests, a relay sensor on another host
+brings the feeds. Print the block to paste on that host:
+
+```sh
+sudo scripts/openctem-relay-command
+```
+
+The block holds a single-use token and the job signer's public key, both read
+on this server.
+
+{% endif %}
 {% if openctem_ingress == 'loopback' %}
 The gateway publishes `{{ openctem_loopback_bind | default('127.0.0.1') }}:{{ openctem_loopback_port }}` in plain HTTP, for a TLS
 reverse proxy you run yourself. That proxy owns TLS, must send

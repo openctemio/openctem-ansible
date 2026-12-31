@@ -1,0 +1,37 @@
+name: Relay image
+
+# Only when the relay's pins or how the kit runs it change.
+on:
+  pull_request:
+    paths:
+      - versions.yml
+      - tests/relay-image.sh
+      - roles/openctem/tasks/relay_sensor.yml
+      - .github/workflows/relay-image.yml
+  push:
+    branches: [main]
+    paths:
+      - versions.yml
+      - tests/relay-image.sh
+      - roles/openctem/tasks/relay_sensor.yml
+      - .github/workflows/relay-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Feed relay image (signature, hardened start)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The pinned relay image
+        run: tests/relay-image.sh

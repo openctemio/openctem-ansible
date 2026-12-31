@@ -51,6 +51,23 @@ assert en["logging"]["driver"] == "none", en
 assert r["depends_on"]["relay-sensor-enrollment"]["condition"] == "service_completed_successfully"
 assert "octe_" not in open(f"{w}/on/compose.yml").read()
 PY
+# The API is told it was installed by this kit (on or off), so the console can
+# name the kit's commands.
+python3 -I - "$work" <<'PY'
+import sys, yaml
+for n in ("off", "on"):
+    e = yaml.safe_load(open(f"{sys.argv[1]}/{n}/compose.yml"))["services"]["api"]["environment"]
+    assert e.get("OPENCTEM_INSTALL_KIND") == "kit", (n, e.get("OPENCTEM_INSTALL_KIND"))
+PY
+# A directory rendered to run without Ansible carries the relay command too
+# (the newest vendored release, which is flagged relay_tokens).
+newest="$(ls roles/openctem/files/release | sort -V | tail -n 1)"
+ansible-playbook scripts/render-standalone.yml -e out_dir="$work/standalone" \
+	-e openctem_version="$newest" -e openctem_app_host=ctem.example.com >/dev/null
+[ -x "$work/standalone/scripts/openctem-relay-command" ] || { echo "standalone render lacks openctem-relay-command" >&2; exit 1; }
+bash -n "$work/standalone/scripts/openctem-relay-command"
+grep -q 'signer pubkey' "$work/standalone/scripts/openctem-relay-command"
+grep -q 'scripts/openctem-relay-command' "$work/standalone/NEXT-STEPS.md"
 # Egress: the relay's network is restricted to HTTPS.
 grep -q "HTTPS_ONLY=(172.30.88.0/24)" "$work/on/scripts/openctem-egress"
 grep -q -- '--dport 443 -j RETURN' "$work/on/scripts/openctem-egress"
