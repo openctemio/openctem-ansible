@@ -130,12 +130,33 @@ fi
 {% raw %}
 
 # 4. From outside, through Cloudflare.
-ask() { curl -sS -A "openctem-monitor" -o /dev/null -m 15 -w '%{http_code} %{redirect_url}' "$1" 2> /dev/null; }
+# ask <url>: "<status> <redirect>" into $ANSWER. One request that gets no
+# answer may be a short break of the line, so it is asked once more after
+# RETRY_AFTER seconds; the journal keeps the first miss. When an address
+# stayed silent twice, the others are asked once: an outage is told soon.
+RETRY_AFTER=10 SILENT=no
+ask() {
+	local rc=0 first
+	ask_once "$1" || rc=$?
+	[ "${ANSWER%% *}" = 000 ] || return 0
+	if [ "$SILENT" = no ]; then
+		first=$rc rc=0
+		sleep "$RETRY_AFTER"
+		ask_once "$1" || rc=$?
+		if [ "${ANSWER%% *}" != 000 ]; then
+			echo "no answer from $1 (curl exit $first), answered when asked again" >&2
+			return 0
+		fi
+		SILENT=yes
+	fi
+	ANSWER="no answer, curl exit $rc"
+}
+ask_once() { ANSWER="$(curl -sS -A "openctem-monitor" -o /dev/null -m 15 -w '%{http_code} %{redirect_url}' "$1" 2> /dev/null)"; }
 # challenged <host> <path> [hint]: Access must stop an anonymous request (302 to
 # the team login or 401/403); a 200 means the path is open without Access.
 challenged() {
 	local r
-	r="$(ask "https://$1$2")"
+	ask "https://$1$2"; r="$ANSWER"
 	case "$r" in
 	302\ *cloudflareaccess.com*|401\ *|403\ *) ;;
 	*) alert "challenge $1$2" "https://$1$2 answered '$r' without a Cloudflare Access challenge${3:-}" ;;
@@ -145,7 +166,7 @@ challenged() {
 # sign-in page (or a redirect inside the application), and the API asks for a session.
 public_app() {
 	local r
-	r="$(ask "https://$APP/login")"
+	ask "https://$APP/login"; r="$ANSWER"
 	case "$r" in
 	2??\ *|30?\ "https://$APP/"*) ;;
 	*cloudflareaccess.com*)
@@ -153,7 +174,7 @@ public_app() {
 		return 0 ;;
 	*) alert "public $APP/login" "https://$APP/login answered '$r' (want the sign-in page)" ;;
 	esac
-	r="$(ask "https://$APP/api/v1/users/me")"
+	ask "https://$APP/api/v1/users/me"; r="$ANSWER"
 	case "$r" in
 	401\ *) ;;
 	*) alert "public $APP/api/v1/users/me" "https://$APP/api/v1/users/me answered '$r' (want 401 from the API)" ;;
@@ -205,8 +226,8 @@ if [ "$EXTERNAL" = yes ]; then
 		public_app
 	fi
 	# Bypassed machine path: reaches the API (401 = no sensor key), not Access.
-	code="$(curl -sS -A "openctem-monitor" -o /dev/null -m 15 -w '%{http_code}' "https://$APP/api/v2/sensor/hello" 2> /dev/null)"
-	[ "$code" = 401 ] || alert sensor-path "sensor path https://$APP/api/v2/sensor/hello answered ${code:-nothing} (want 401: tunnel down, or Access bypass missing)"
+	ask "https://$APP/api/v2/sensor/hello"
+	[ "${ANSWER%% *}" = 401 ] || alert sensor-path "sensor path https://$APP/api/v2/sensor/hello answered '${ANSWER% }' (want 401: tunnel down, or Access bypass missing)"
 	client_address
 	if ! echo | openssl s_client -connect "$APP:443" -servername "$APP" 2> /dev/null | openssl x509 -noout -checkend "$CERT_WARN" > /dev/null 2>&1; then
 		alert edge-certificate "edge certificate of $APP expires within $(( CERT_WARN / 86400 )) days or could not be read"
