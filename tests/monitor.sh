@@ -53,10 +53,16 @@ https://hooks.example/*) echo "webhook ${code:-200} $([ -z "$data" ] || cat "$da
 https://beat.example/*) echo "heartbeat" >> "$STUB/sent" ;;
 https://api.telegram.org/bot1:key/sendMessage) echo "telegram ${code:-200} $(cat "$data")" >> "$STUB/sent" ;;
 esac
+# "silent" names an address whose next request gets no answer.
+if [ -n "$url" ] && grep -qxF "$url" "$STUB/silent" 2> /dev/null; then : > "$STUB/silent"; code=none; fi
 [ "$code" != none ] || { [ -z "$fmt" ] || printf '000'; exit 7; }
 fmt="${fmt//'%{http_code}'/${code:-200}}"
 printf '%s' "${fmt//'%{redirect_url}'/$redirect}"
 [ "$fail" = no ] || [ "${code:-200}" -lt 400 ] || exit 22
+S
+stub sleep <<'S'
+#!/usr/bin/env bash
+echo "$1" >> "$STUB/slept"
 S
 stub sendmail <<'S'
 #!/usr/bin/env bash
@@ -164,6 +170,21 @@ alerted "$app/api/v1/users/me" "a public application whose API does not answer"
 
 scene public-admin; protect "$app/login" "$app/api/v1/users/me" "$admin/" "$admin/login"; run
 alerted "monitoring_app_behind_proxy" "an application said to be public that is behind the proxy"
+
+# --- One request without an answer is a short break: asked again, told only
+# when the second one is silent too.
+asked() { grep -c "$1\$" "$STUB/args" || true; }
+for u in "$app/login" "$app/api/v1/users/me" "$app/api/v2/sensor/hello" "$admin/login"; do
+	scene public-admin; open_app; protect "$admin/" "$admin/login"; echo "$u" > "$STUB/silent"; run
+	quiet "one request to $u without an answer"
+	grep -F "no answer from $u (curl exit 7)" "$host/out" > /dev/null || bad "the journal does not keep the miss of $u: $(cat "$host/out")"
+done
+scene public-admin; answer "$app/login" none; answer "$app/api/v1/users/me" none; protect "$admin/" "$admin/login"; run
+alerted "$app/login answered 'no answer, curl exit 7'" "an application that stays silent"
+[ "$(asked "$app/login")" = 2 ] || bad "a silent address is asked $(asked "$app/login") times, want 2"
+[ "$(asked "$app/api/v1/users/me")" = 1 ] || bad "the wait is repeated for every address of an outage"
+scene public-admin; answer "$app/login" 502; answer "$app/api/v1/users/me" 401; protect "$admin/" "$admin/login"; run
+[ "$(asked "$app/login")" = 1 ] || bad "an answer that is wrong is told at once, not asked again"
 
 scene protected; answer "$app/" 200; protect "$app/api/v1/users/me"; run
 alerted "$app/" "the default keeps the check of the application"
