@@ -377,7 +377,9 @@ ansible-playbook -i $INV playbooks/60-monitoring.yml -K -e apply_monitoring=true
 Then run a restore drill ([§5](#5-backups-and-restore-drill)).
 
 The monitor (`openctem-monitor`, every five minutes) runs on the server and not
-inside the application, so it also reports a stopped database or API.
+inside the application, so it also reports a stopped database or API. It alerts
+when a disk is `monitoring_disk_warn_percent` (85) percent full: `/`, and the
+disks that hold Docker's data.
 
 **Set a destination for its alerts.** Without one, alerts stay in the server's
 journal and nobody is told; the monitoring play and `openctem-verify` print a
@@ -972,7 +974,39 @@ Migrations are not reversed. If the previous release misbehaves on the
 migrated database, restore the pre-upgrade backup with `openctem-restore`
 while the previous release runs.
 
+### Old release images
+
+After a deploy that was verified healthy, the OpenCTEM play removes the images
+of old releases, so updates do not fill the disk. It keeps three releases: the
+running one and two to go back to. Set `openctem_keep_versions` to keep more or
+fewer (`1`: the running release only), or `0` / `false` to remove nothing.
+`--check` lists what would go.
+
+- Only the platform's release images (api, web, gateway, migrations, console,
+  from `ghcr.io/openctemio` or your mirror) that `versions.yml` lists by digest.
+  Sensor, connector and third-party images, your custom API image and volumes
+  are never removed.
+- An image that any container uses, running or stopped, stays. So does every
+  image a compose file under `/opt/openctem` names, such as `compose.prev.yml`,
+  so the manual rollback still works without the registry.
+- An image of those repositories whose release `versions.yml` does not list
+  stays, and the play names it.
+- Releases are counted from the images on the host. A release that failed and
+  was rolled back counts while its images are there.
+- Nothing is forced. A removal Docker refuses is a warning, not a failed
+  deploy. A failed deploy removes nothing.
+
 ### Changes in the kit that need your attention
+
+**Old images are now removed.** The next run of `playbooks/50-openctem.yml`
+removes the images of releases older than the last three (see "Old release
+images" above), also the ones that piled up before. To keep them, set
+`openctem_keep_versions: 0` first. To go back further than the kept releases,
+the registry must be reachable.
+
+The monitor's disk alert (85 % used) now also watches Docker's data-root and
+`/var/lib/containerd` when they are on another disk. Run
+`playbooks/60-monitoring.yml` to get it.
 
 **Monitor and backup status.** Run the three plays again after `git pull`:
 `playbooks/50-openctem.yml`, `playbooks/55-backup.yml`,
@@ -1207,7 +1241,7 @@ requirements.yml         exact collection versions
 inventories/example/     example inventory; copy it outside the repository
 docs/                    Cloudflare, firewall, docs-site page
 scripts/vendor-release.sh   add an OpenCTEM release (reads server/deploy, or api/deploy in releases from before the backend directory rename; the server image is openctem-server from v0.23.0, openctem-api before, both under the key api)
-tests/                   render.yml, vendor-release-layout.sh, gateway-config.sh (a release's gateway accepts the vendored files), console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, recovery-kit.sh, registry-mirror.sh, cloudflared-restart.sh, upgrade-migrations.sh, monitor.sh, backup-status.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
+tests/                   render.yml, vendor-release-layout.sh, gateway-config.sh (a release's gateway accepts the vendored files), console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, recovery-kit.sh, registry-mirror.sh, cloudflared-restart.sh, upgrade-migrations.sh, old-images.sh, monitor.sh, backup-status.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
 ```
 
 Tests never touch your workstation's containers: `tests/smoke.sh` and

@@ -69,9 +69,15 @@ stub date <<'S'
 [ "$*" = "+%s" ] && exec cat "$STUB/now"
 exec /usr/bin/date "$@"
 S
+# Everything is on / at the use in "disk", except the data-root Docker reports
+# (file "data_root"), which is its own filesystem at the use in "data_disk".
 stub df <<'S'
 #!/usr/bin/env bash
-printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 100 1 1 %s%% /\n' "$(cat "$STUB/disk")"
+use="$(cat "$STUB/disk")" mount=/
+if [ -s "$STUB/data_root" ] && [ "${*: -1}" = "$(cat "$STUB/data_root")" ]; then
+	use="$(cat "$STUB/data_disk")" mount=/srv/docker
+fi
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 100 1 1 %s%% %s\n' "$use" "$mount"
 S
 stub logger <<'S'
 #!/usr/bin/env bash
@@ -87,6 +93,7 @@ S
 stub docker <<'S'
 #!/usr/bin/env bash
 case "$*" in
+info*) cat "$STUB/data_root" 2> /dev/null || true ;;
 *" config --services") printf 'api\npostgres\n'; [ ! -e "$STUB/relay-away" ] || echo relay-sensor ;;
 *StartedAt*) echo 2020-01-01T00:00:00Z ;;
 *"SELECT count(*) FROM sensors"*) echo 0 ;;
@@ -170,6 +177,14 @@ alerted "$admin/" "the console is also checked when the application is protected
 
 # --- Heartbeat on every run.
 healthy() { protect "$app/" "$app/api/v1/users/me"; }
+
+# --- Docker's data on another disk (a moved data-root) is watched too.
+data() { mkdir "$host/data"; echo "$host/data" > "$STUB/data_root"; echo "$1" > "$STUB/data_disk"; }
+scene protected; healthy; data 90; run
+alerted "disk $host/data at 90% (warn 85%)" "a full data-root on its own disk"
+[ "$(alerts)" = 1 ] || bad "only the data-root is full: $(cat "$STUB/journal")"
+scene protected; healthy; data 50; run
+quiet "a data-root with room"
 scene protected; healthy; webhook; heartbeat; echo 90 > "$STUB/disk"
 for _ in 1 2 3 4; do run; later 300; done
 sent heartbeat 4 "an alert stands for four runs"

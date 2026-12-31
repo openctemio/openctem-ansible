@@ -143,6 +143,10 @@
       changed_when: false  # as it was before this play
       when: openctem_backup_timer.stdout | default('') | trim == 'enabled'
 
+# Reached only when the deploy was verified: a failed one ends in deploy.yml.
+- name: Images of old releases
+  ansible.builtin.import_tasks: old_images.yml
+
 # After a verified deploy: the signer and gateway keys exist by then.
 - name: Recovery kit
   ansible.builtin.import_tasks: recovery_kit.yml

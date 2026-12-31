@@ -1,0 +1,73 @@
+---
+# After a verified deploy only (main.yml): removes the images of releases older
+# than the last openctem_keep_versions. Never fails the deploy. The rules are
+# in files/openctem-old-images.py. In check mode it only lists.
+- name: Old OpenCTEM images
+  when: openctem_keep_versions | string | lower not in ['0', 'false']
+  block:
+    - name: Repositories and digests of the releases in versions.yml
+      ansible.builtin.set_fact:
+        openctem_image_digests: >-
+          {%- set found = {} -%}
+          {%- set mirror = openctem_registry_mirror | trim('/') -%}
+          {%- for version, release in openctem_releases.items() -%}
+          {%-   for key in openctem_image_keys if key in release -%}
+          {%-     set refs = [release[key]] -%}
+          {%-     if mirror -%}
+          {%-       set refs = refs + [release[key] | replace('ghcr.io/openctemio/', mirror ~ '/')] -%}
+          {%-     endif -%}
+          {%-     for ref in refs | unique -%}
+          {%-       set _ = found.update({ref: found.get(ref, []) + [version]}) -%}
+          {%-     endfor -%}
+          {%-   endfor -%}
+          {%- endfor -%}
+          {{ found }}
+
+    - name: Remove images of old releases
+      ansible.builtin.command:
+        # The script is the argument, the list comes on stdin: it grows with every
+        # release and one argument holds 128 KB at most.
+        argv:
+          - python3
+          - -c
+          - "{{ lookup('ansible.builtin.file', 'openctem-old-images.py') }}"
+        stdin: >-
+          {{ {'repositories': openctem_image_digests.keys() | map('regex_replace', '@.*$', '') | unique | list,
+              'digests': openctem_image_digests,
+              'running': openctem_version,
+              'keep': openctem_keep_versions | int,
+              'root': openctem_root,
+              'dry_run': ansible_check_mode} | to_json }}
+        expand_argument_vars: false
+      register: openctem_old_images_run
+      check_mode: false
+      changed_when: openctem_old_images_run.rc == 0 and (openctem_old_images_run.stdout | from_json).removed > 0
+      failed_when: false
+
+    - name: Old images
+      ansible.builtin.debug:
+        msg: >-
+          {%- set r = openctem_old_images_run.stdout | from_json -%}
+          {%- set out = namespace(lines=['Releases kept: ' ~ r.kept_versions | join(', ') ~ '.']) -%}
+          {%- if r.dry_run -%}
+          {%-   set out.lines = out.lines + ['Would remove ' ~ r.images | length ~ ' image(s).'] -%}
+          {%-   for i in r.images -%}{%- set out.lines = out.lines + [i.version ~ ' ' ~ i.ref] -%}{%- endfor -%}
+          {%- else -%}
+          {%-   set out.lines = out.lines + ['Removed ' ~ r.removed ~ ' old image(s), ' ~ '%.1f' | format(r.freed_bytes / 1e9) ~ ' GB came free.'] -%}
+          {%- endif -%}
+          {%- if r.in_use -%}
+          {%-   set out.lines = out.lines + ['Kept ' ~ r.in_use | length ~ ' old image(s) still used by a container or named by a compose file.'] -%}
+          {%- endif -%}
+          {%- if r.unknown -%}
+          {%-   set out.lines = out.lines + ['Kept ' ~ r.unknown | length ~ ' image(s) whose release is not in versions.yml:'] + r.unknown -%}
+          {%- endif -%}
+          {%- for f in r.failed -%}{%- set out.lines = out.lines + ['WARNING: not removed: ' ~ f] -%}{%- endfor -%}
+          {{ out.lines }}
+      when: openctem_old_images_run.rc == 0
+
+    - name: Old images were not checked
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: old images were not removed, the deploy itself succeeded.
+          {{ openctem_old_images_run.stderr | default(openctem_old_images_run.msg | default(''), true) | trim }}
+      when: openctem_old_images_run.rc != 0

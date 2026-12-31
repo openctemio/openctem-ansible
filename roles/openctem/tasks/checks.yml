@@ -12,6 +12,11 @@
       - cloudflared_image is search('@sha256:[0-9a-f]{64}$')
     fail_msg: '{{ openctem_version }} is not in openctem_releases, or an image is not pinned by digest (scripts/vendor-release.sh).'
 
+- name: The number of releases whose images are kept
+  ansible.builtin.assert:
+    that: openctem_keep_versions | string | lower is match('^([0-9]+|false)$')
+    fail_msg: 'openctem_keep_versions must be a number (releases to keep, the running one included), or 0 / false to keep all.'
+
 - name: Recovery kit settings
   ansible.builtin.import_tasks: recovery_kit_checks.yml
 

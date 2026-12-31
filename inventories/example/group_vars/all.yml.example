@@ -12,6 +12,9 @@ openctem_app_host: ctem.example.com
 
 # --- Release (must be a key of openctem_releases in versions.yml) ------------------
 openctem_version: v0.15.1
+# Images of releases kept on the host after an update (running + older ones to go
+# back to). 0 or false: never remove any. README "Old release images".
+# openctem_keep_versions: 3
 
 # --- Private registry / air-gapped (optional; README "Private registry / air-gapped") ---
 # The mirror must hold the images AND their cosign signatures (cosign copy / oras cp -r).
