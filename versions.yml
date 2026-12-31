@@ -740,8 +740,8 @@ openctem_sensor_releases:
 # The sensor's relay profile image (binary only, no tool), by digest. Checked
 # against the sensor release workflow's keyless signature at this tag before it
 # is pulled. Bump with the sensor release (docs/FEED-RELAY.md, "Upgrade").
-openctem_sensor_relay_version: v0.45.0
-openctem_sensor_relay_image: ghcr.io/openctemio/sensor:v0.45.0-relay@sha256:2546b114c03fce2a58ebd895ef831cc59b687e861224b79dc2a3ff9ef9ca3ba1
+openctem_sensor_relay_version: v0.46.0
+openctem_sensor_relay_image: ghcr.io/openctemio/sensor:v0.46.0-relay@sha256:143081428b8f9b7d41a7a928670393e71ce279c7ae20294e747f4a3e8cd3d6a1
 
 # --- Bundled Tenable.sc connector (openctem_tenable_connector_enabled) --------------
 # Managed mode ships in v0.3.0. Checked against the connector's release workflow
