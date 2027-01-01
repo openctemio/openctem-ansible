@@ -148,6 +148,14 @@
     - name: Verify the clock is synchronised (waits briefly for the first sync)
       ansible.builtin.include_tasks: clock_check.yml
 
+# Also with os_baseline_chrony off: another time service may be the source.
+- name: VMware guest tools leave the clock alone
+  tags: [os_time]
+  ansible.builtin.include_tasks:
+    file: vmware_time.yml
+    apply:
+      tags: [os_time]
+
 # ---------------------------------------------------------------------------
 # Audit daemon
 # ---------------------------------------------------------------------------

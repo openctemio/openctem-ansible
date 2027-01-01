@@ -30,6 +30,8 @@ openctem_ingress: loopback
 openctem_root: $root
 openctem_project: e2e
 openctem_backup_before_upgrade: false
+# The DinD daemon has no journal.
+openctem_app_log_driver: json-file
 apply_openctem: true
 apply_rollback: true
 VARS

@@ -42,6 +42,21 @@ x-logging: &logging
     max-size: "20m"
     max-file: "5"
 
+# gateway, web, console and api: with journald their lines are kept when a
+# deploy replaces the container, limited by the journal's size limit
+# (journalctl -t <container name>).
+x-logging-app: &app-logging
+{% if openctem_app_log_driver == 'journald' %}
+  driver: journald
+  options:
+    tag: "{% raw %}{{.Name}}{% endraw %}"
+{% else %}
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+{% endif %}
+
 x-hardening: &hardening
   cap_drop: [ALL]
   security_opt:
@@ -154,7 +169,7 @@ services:
         limits:
           pids: 256
           memory: {{ openctem_mem_gateway }}
-    logging: *logging
+    logging: *app-logging
 
   # --- Web console --------------------------------------------------------------
   web:
@@ -194,7 +209,7 @@ services:
           pids: 512
           memory: {{ openctem_mem_web }}
           cpus: "{{ openctem_cpus_web }}"
-    logging: *logging
+    logging: *app-logging
 
 {% if console_service %}
   # --- Platform console: its own app and process, internal only ------------------
@@ -233,7 +248,7 @@ services:
         limits:
           pids: 512
           memory: {{ openctem_mem_console }}
-    logging: *logging
+    logging: *app-logging
 
 {% endif %}
   # --- Database roles and migrations (one-shot, every up) ------------------------
@@ -495,7 +510,7 @@ services:
           pids: 1024
           memory: {{ openctem_mem_api }}
           cpus: "{{ openctem_cpus_api }}"
-    logging: *logging
+    logging: *app-logging
 
   # --- First administrator: a one-shot tool, never part of `up` ------------------
   # Run only through openctem-bootstrap-admin (`run --rm --no-deps`). It writes

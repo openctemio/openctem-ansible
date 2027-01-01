@@ -115,6 +115,12 @@ jobs:
         run: tests/bootstrap-admin.sh "$RUNNER_TEMP/render"
       - name: Monitor (which addresses must be challenged, heartbeat, delivery, warning without a destination)
         run: tests/monitor.sh "$RUNNER_TEMP/monitor"
+      - name: Restore drill writes its status only after it passed (stub docker)
+        run: tests/restore-drill.sh "$RUNNER_TEMP/restore-drill"
+      - name: Application logs go to the journal; HSTS on plain pages (rendering)
+        run: tests/journal-logs.sh "$RUNNER_TEMP/journal-logs"
+      - name: VMware guest tools time sync is turned off, the service never restarted (stub systemctl)
+        run: tests/vmware-time.sh "$RUNNER_TEMP/vmware-time"
       - name: Alert setup script (stub curl, what is sent, saved and refused)
         run: tests/setup-alerts.sh "$RUNNER_TEMP/setup-alerts"
       - name: Backup status and health addresses for the platform console (rendering, stub docker)

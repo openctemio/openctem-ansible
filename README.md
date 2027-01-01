@@ -206,11 +206,23 @@ ansible-playbook -i $INV playbooks/10-os.yml -K -e apply_os=true
 DevSec OS hardening (kernel/sysctl, file permissions, login defaults; IPv4
 forwarding kept on for Docker), unattended **security** upgrades (no automatic
 reboot unless `os_baseline_unattended_reboot: true`), chrony (steps the clock whenever it is
-more than 1 s off), auditd with
+more than 1 s off; on a VMware guest the guest tools' time sync is turned off,
+see below), auditd with
 rules for identities, sudoers, SSH, Docker and `/opt/openctem/secrets`
 (reads included), and a persistent journal capped at 1 GB / 1 month. Each part
 can be turned off (`roles/os_baseline/defaults/main.yml`); tags `os_devsec`,
 `os_updates`, `os_time`, `os_audit`, `os_journal`.
+
+**VMware guests** get one source of time. open-vm-tools sets the guest's clock
+from the hypervisor when its service starts, even with periodic sync off, so a
+hypervisor with a wrong clock moves the server's by hours. Where chrony or
+systemd-timesyncd is active, the kit writes `disable-all=true` under
+`[timeSync]` in `/etc/vmware-tools/tools.conf` and keeps the other lines
+(`os_baseline_vmware_timesync_off: false` to keep the file as it is). The kit
+never restarts the tools service: a restart before the option is read makes the
+very jump. The option is read at the service's next start. The guest's first
+clock at boot still comes from the hypervisor's virtual hardware clock, so keep
+the hypervisor's time right too.
 
 ### 3.5 SSH
 
@@ -380,6 +392,44 @@ The monitor (`openctem-monitor`, every five minutes) runs on the server and not
 inside the application, so it also reports a stopped database or API. It alerts
 when a disk is `monitoring_disk_warn_percent` (85) percent full: `/`, and the
 disks that hold Docker's data.
+
+**What it watches:**
+
+- container health and routing; disk use;
+- backups: the last run and its age, and WAL archiving when that is on;
+- the restore drill: no drill that passed in
+  `monitoring_drill_max_age_days` (35) days;
+- the clock: chrony stepped it by more than
+  `monitoring_clock_step_max_seconds` (60) in the last 24 hours, it is more than
+  `monitoring_clock_offset_max_seconds` (1) off, or it is not synchronised
+  (steps are seen with chrony only);
+- a restart pending for more than `monitoring_restart_pending_days` (7) days;
+- the outbound firewall policy and the AIDE check, when installed;
+- from outside: the tunnel path, the edge certificate, the access proxy's
+  challenge and the client address.
+
+**What still needs something outside the server:**
+
+- A dead server, network, Docker daemon or monitor timer, and a broken
+  destination (a revoked bot or webhook), are silent: nothing on the server can
+  report them. Set `monitoring_deadman_url` to an outside service that tells you
+  when the requests stop, through a channel of its own.
+- One destination is one point of failure; set two kinds if you can.
+- The restore drill needs the owner's key, so a person runs it; the monitor only
+  says that it is overdue.
+- The Prometheus alert rules of the OpenCTEM release are not installed by this
+  kit: error rates, queues and other figures of the application are watched only
+  if you run that monitoring yourself.
+
+A message that a destination took is logged as `alert sent to webhook`,
+`telegram` or `e-mail` (never the address).
+
+**Logs of gateway, web, console and api** go to the journal, so they are kept
+when a deploy replaces the containers: `journalctl -t openctem-api-1` (the
+container's name), or `docker compose logs` as before. The journal's limit bounds
+them (1 GB / 1 month with the OS baseline, shared with the rest of the journal).
+With `os_baseline_remote_syslog` set they are forwarded with it. On a host
+without journald, set `openctem_app_log_driver: json-file`.
 
 **Set a destination for its alerts.** Without one, alerts stay in the server's
 journal and nobody is told; the monitoring play and `openctem-verify` print a
@@ -805,7 +855,9 @@ deletes from the bucket only with `backup_wal_prune: true`.
 
 **Restore drill** (monthly at least): restores into a throwaway PostgreSQL
 with no network and compares row counts with the running database, without
-touching the stack.
+touching the stack. A drill that passed writes the time, the backup and how long
+it took to `/var/lib/openctem-backup/drill_last_success`; a failed one leaves the
+file as it was. The monitor warns when it is older than 35 days.
 
 ```bash
 # local mode
@@ -998,6 +1050,19 @@ fewer (`1`: the running release only), or `0` / `false` to remove nothing.
 
 ### Changes in the kit that need your attention
 
+**Monitor, logs, time.** Run `playbooks/10-os.yml`, `playbooks/50-openctem.yml`,
+`playbooks/55-backup.yml` and `playbooks/60-monitoring.yml` after `git pull`.
+
+- The first apply recreates gateway, web, console and api: their log driver
+  changes to journald. Lines in the old containers' logs go with them.
+- The monitor now also alerts on the clock, a long-pending restart and an old
+  restore drill. Run a drill once: drills from before this change left no record,
+  so the monitor warns 35 days after its first run if none passed since.
+- VMware guests: the guest tools' time sync is turned off at the tools service's
+  next start ([§3.4](#34-os-baseline)). Do not restart that service to force it.
+- Pages that set no `Strict-Transport-Security` of their own now get
+  `max-age=31536000` (this host only, no preload).
+
 **Old images are now removed.** The next run of `playbooks/50-openctem.yml`
 removes the images of releases older than the last three (see "Old release
 images" above), also the ones that piled up before. To keep them, set
@@ -1173,7 +1238,7 @@ to v0.21.0 with `playbooks/71-rollback.yml`.
 | Deploy stops at "Verify the release signatures" | the image digest is not signed by the release workflow at that tag, or sigstore is unreachable. Do not disable `openctem_verify_signatures` to get past it; investigate. |
 | Backup "off-host copy refused" | backups are in local (unencrypted) mode: set `backup_age_recipient`. |
 | API log shows `GET /api/v2/sensor/hello` 401, `POST /api/v1/ci/oidc/exchange` 400 and `GET /api/v1/users/me` every 5 minutes with no sensor installed | expected: the monitor (`openctem-monitor`, through the tunnel) and `openctem-verify` (inside the gateway) probe that sensors and CI reach the API and that people are challenged by Access. Their user agents are `openctem-monitor` and `openctem-verify`. A 404 on `/api/v1/users/me` with an alert "without a Cloudflare Access challenge" means the Access application is not enforcing yet. |
-| `journalctl -t openctem-monitor` shows alerts | each line names the failing check: health, routing, disk, backup age, tunnel path, certificate, Access, client address. An address that gives no answer is asked again after 10 seconds before it is told; a single miss is only a line "no answer from ..., answered when asked again" in `journalctl -u openctem-monitor`. |
+| `journalctl -t openctem-monitor` shows alerts | each line names the failing check: health, routing, disk, backup age, restore drill, clock, pending restart, tunnel path, certificate, Access, client address. An address that gives no answer is asked again after 10 seconds before it is told; a single miss is only a line "no answer from ..., answered when asked again" in `journalctl -u openctem-monitor`. |
 
 Logs: `sudo docker compose -p openctem -f ... logs <service>`, `journalctl -u
 openctem-backup`, `journalctl -t openctem-monitor`, `sudo ausearch -k
@@ -1241,7 +1306,7 @@ requirements.yml         exact collection versions
 inventories/example/     example inventory; copy it outside the repository
 docs/                    Cloudflare, firewall, docs-site page
 scripts/vendor-release.sh   add an OpenCTEM release (reads server/deploy, or api/deploy in releases from before the backend directory rename; the server image is openctem-server from v0.23.0, openctem-api before, both under the key api)
-tests/                   render.yml, vendor-release-layout.sh, gateway-config.sh (a release's gateway accepts the vendored files), console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, recovery-kit.sh, registry-mirror.sh, cloudflared-restart.sh, upgrade-migrations.sh, old-images.sh, monitor.sh, backup-status.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
+tests/                   render.yml, vendor-release-layout.sh, gateway-config.sh (a release's gateway accepts the vendored files), console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, recovery-kit.sh, registry-mirror.sh, cloudflared-restart.sh, upgrade-migrations.sh, old-images.sh, monitor.sh, restore-drill.sh, journal-logs.sh, vmware-time.sh, backup-status.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
 ```
 
 Tests never touch your workstation's containers: `tests/smoke.sh` and

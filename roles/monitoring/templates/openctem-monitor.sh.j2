@@ -1,7 +1,8 @@
 #!/bin/bash
 # {{ ansible_managed }}
 # Host monitor (systemd timer). Checks container health and routing
-# (openctem-verify), disk usage, backup freshness, and - from outside, through
+# (openctem-verify), disk usage, backup freshness, restore drill age, the
+# clock, a pending restart, and - from outside, through
 # Cloudflare - the tunnel path, the edge certificate, that Access guards the
 # platform console's host and the application (or, for an application that is
 # public on purpose, that it answers), that the bypassed sensor path still reaches the API, and that the
@@ -17,6 +18,10 @@ DISK_WARN='{{ monitoring_disk_warn_percent | int }}'
 BACKUP_MAX_AGE=$(( {{ monitoring_backup_max_age_hours | int }} * 3600 ))
 CERT_WARN=$(( {{ monitoring_cert_warn_days | int }} * 86400 ))
 BSTATE='{{ monitoring_backup_state_dir }}'
+CLOCK_STEP='{{ monitoring_clock_step_max_seconds | int }}'
+CLOCK_OFFSET='{{ monitoring_clock_offset_max_seconds | float }}'
+RESTART_MAX_AGE=$(( {{ monitoring_restart_pending_days | int }} * 86400 ))
+DRILL_MAX_AGE=$(( {{ monitoring_drill_max_age_days | int }} * 86400 ))
 EXTERNAL='{{ 'yes' if monitoring_external_probes | bool else 'no' }}'
 REPEAT='{{ monitoring_repeat_seconds | int }}'
 WAL_SPOOL='{{ monitoring_wal_spool_dir }}'
@@ -68,6 +73,18 @@ if [ -f /etc/systemd/system/openctem-backup.service ]; then
 	age=$(( $(date +%s) - last ))
 	[ "$age" -gt "$BACKUP_MAX_AGE" ] && alert backup-age "last successful backup $(( age / 3600 ))h ago"
 	[ "$(cat "$BSTATE/last_exit" 2> /dev/null || echo 0)" != 0 ] && alert backup-failed "last backup run failed (journalctl -u openctem-backup)"
+	# The restore drill: a person runs it with the owner's key, and it writes
+	# its status only when it passed. Never passed: counted from the first run
+	# of the monitor that saw backups installed.
+	now="$(date +%s)"
+	drill="$(sed -n 's/^time=\([0-9]\{1,\}\)$/\1/p' "$BSTATE/drill_last_success" 2> /dev/null | head -n 1)"
+	if [ -n "$drill" ]; then
+		rm -f "$MSTATE/drill-since"
+		[ $(( now - drill )) -gt "$DRILL_MAX_AGE" ] && alert drill-age "last passed restore drill $(( (now - drill) / 86400 )) days ago (limit $(( DRILL_MAX_AGE / 86400 )); sudo openctem-restore-drill)"
+	else
+		[ -s "$MSTATE/drill-since" ] || echo "$now" > "$MSTATE/drill-since"
+		[ $(( now - $(cat "$MSTATE/drill-since") )) -gt "$DRILL_MAX_AGE" ] && alert drill-missing "no restore drill has passed in $(( DRILL_MAX_AGE / 86400 )) days of backups (sudo openctem-restore-drill)"
+	fi
 fi
 
 # 3a. Continuous archiving (when the backup role installed it): the oldest
@@ -128,6 +145,48 @@ fi
 {% endraw %}
 {% endif %}
 {% raw %}
+
+# 3d. The clock. chrony puts a wrong time back, so a jump shows only in its
+# journal; job signatures and sign-in codes are refused while the clock is off.
+step="$(journalctl -q -o cat -t chronyd --since "24 hours ago" 2> /dev/null |
+	awk -v max="$CLOCK_STEP" '/System clock was stepped by / {
+		v = $0; sub(/.*stepped by /, "", v); a = v + 0; if (a < 0) a = -a
+		if (a > max) { n++; if (a > big) big = a }
+	} END { if (n) printf "%d time(s), by up to %d s", n, big }')"
+[ -n "$step" ] && alert clock-step "clock was stepped $step in the last 24 h (limit ${CLOCK_STEP} s; journalctl -t chronyd; is something besides chrony setting the clock?)"
+if tracking="$(chronyc -n tracking 2> /dev/null)"; then
+	offset="$(awk -F: '/^System time/ { split($2, f, " "); print f[1] }' <<< "$tracking")"
+	if ! grep -qE '^Leap status +: +Normal' <<< "$tracking"; then
+		alert clock-unsynchronised "clock is not synchronised (chronyc tracking)"
+	elif awk -v o="$offset" -v max="$CLOCK_OFFSET" 'BEGIN { exit !(o + 0 > max + 0) }'; then
+		alert clock-offset "clock is $offset s off NTP time (limit ${CLOCK_OFFSET} s; sudo chronyc makestep)"
+	fi
+elif [ "$(timedatectl show -p NTPSynchronized --value 2> /dev/null)" = no ]; then
+	alert clock-unsynchronised "clock is not synchronised (timedatectl)"
+fi
+
+# 3e. A restart that stays pending. Later updates write the flag again, so the
+# first time it was seen in this boot is kept.
+pending=no
+[ -e /var/run/reboot-required ] && pending=yes
+if [ "$pending" = no ] && command -v needs-restarting > /dev/null 2>&1; then
+	rc=0
+	timeout 60 needs-restarting -r > /dev/null 2>&1 || rc=$?
+	[ "$rc" = 1 ] && pending=yes
+fi
+if [ "$pending" = yes ]; then
+	now="$(date +%s)"
+	boot="$(cat /proc/sys/kernel/random/boot_id 2> /dev/null || true)"
+	seen_boot="" since=""
+	[ -r "$MSTATE/restart-since" ] && read -r seen_boot since < "$MSTATE/restart-since"
+	[ "$seen_boot" = "$boot" ] && [ -n "$since" ] || since="$now"
+	flag="$(stat -c %Y /var/run/reboot-required 2> /dev/null || true)"
+	[ -n "$flag" ] && [ "$flag" -lt "$since" ] && since="$flag"
+	echo "$boot $since" > "$MSTATE/restart-since"
+	[ $(( now - since )) -gt "$RESTART_MAX_AGE" ] && alert restart-pending "a restart has been pending for $(( (now - since) / 86400 )) days (limit $(( RESTART_MAX_AGE / 86400 )); updates are not in effect until then)"
+else
+	rm -f "$MSTATE/restart-since"
+fi
 
 # 4. From outside, through Cloudflare.
 # ask <url>: "<status> <redirect>" into $ANSWER. One request that gets no
@@ -298,7 +357,11 @@ due() { # due <channel>
 	# now < t: the clock was set back.
 	[ "$d" != "$digest" ] || [ "$now" -lt "$t" ] || [ $(( now - t )) -ge "$REPEAT" ]
 }
-told() { echo "$digest $now" > "$MSTATE/sent-$1"; }
+# The journal keeps which kind of channel took a message, never its address.
+told() {
+	echo "$digest $now" > "$MSTATE/sent-$1"
+	info "alert sent to ${2:-$1}"
+}
 destination=no
 
 WEBHOOK_URL=""
@@ -357,7 +420,7 @@ if [ -r "$EMAILF" ]; then
 			if printf 'Subject: OpenCTEM: %d alert(s) on %s\nFrom: %s\nTo: %s\n\n%s\n' \
 				"${#alerts[@]}" "$(hostname)" "$EMAIL_FROM" "$EMAIL_TO" \
 				"$(printf '%s\n' "${alerts[@]}")" | sendmail -t 2> /dev/null; then
-				told email
+				told email e-mail
 			else
 				logger -t openctem-monitor -p user.err -- "email delivery failed, next try on the next run"
 			fi

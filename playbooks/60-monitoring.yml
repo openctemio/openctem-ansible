@@ -1,5 +1,7 @@
 ---
-# Every 5 min: container health and routing, disk, backup age, tunnel path, edge certificate, Access enforcement; journald + webhook (warns when none is set).
+# Every 5 min: container health and routing, disk, backup age, restore drill age, clock step and offset,
+# pending restart, tunnel path, edge certificate, Access enforcement; journald + webhook, Telegram, e-mail
+# (warns when none is set). A dead server is told only by an outside service (monitoring_deadman_url).
 # Opt-in: -e apply_monitoring=true (or set it in your inventory). Without it this play
 # does nothing. Rehearse with --check --diff first.
 - name: OpenCTEM monitoring

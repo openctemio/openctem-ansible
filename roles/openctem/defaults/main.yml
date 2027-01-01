@@ -335,3 +335,8 @@ openctem_migrate_timeout: 3600
 # (an index build is never cut short), and an upgrade for a running backup.
 openctem_migrate_stop_timeout: 1800
 openctem_backup_wait: 7200
+
+# Log driver of gateway, web, console and api. journald keeps their lines across
+# deploys, with the journal's size limit (roles/os_baseline: 1 GB, one month).
+# json-file (20 MB, 5 files, lost with the container) for a host without journald.
+openctem_app_log_driver: journald
