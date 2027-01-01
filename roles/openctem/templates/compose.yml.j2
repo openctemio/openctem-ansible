@@ -278,8 +278,8 @@ services:
       PGDATABASE: openctem
       PGSSLMODE: require
       PGUSER: postgres
-      # These sessions set role passwords: keep their statements out of the log
-      # and out of pg_stat_statements, also when one fails.
+      # These sessions run the role statements: keep them out of the log and out
+      # of pg_stat_statements, also when one fails.
       PGOPTIONS: "-c log_min_duration_statement=-1 -c log_min_error_statement=panic -c pg_stat_statements.track_utility=off"
       DB_USER: openctem_app
       DB_MIGRATE_USER: openctem_migrator

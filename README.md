@@ -442,15 +442,14 @@ rows or statement parameters: PostgreSQL writes no parameters and no DETAIL,
 HINT, QUERY or CONTEXT lines (the first line of an error can still quote one
 value). Statements slower than `openctem_pg_log_slow_ms` (2000 ms; -1 is off)
 are logged with placeholders. A statement typed by hand is logged as typed.
-Backups and restores write no slow line. The jobs that set the role passwords
-write nothing of their statements to the log or to `pg_stat_statements`, also
-when one fails.
+Backups and restores write no slow line. The jobs that run the role statements
+(`db-roles`, `db-grants`) write nothing of them to the log or to
+`pg_stat_statements`, also when one fails.
 
-`openctem-verify` warns when `pg_stat_statements` holds statements with a role
-password. It prints their number and the command that removes exactly those
-rows, never their text, and removes nothing itself. Removing them helps once the
-server release with the repaired role script runs: the script runs at every
-start.
+`openctem-verify` warns when `pg_stat_statements` holds statements that set a
+role password. It prints their number and the command that removes exactly those
+rows, never their text, and removes nothing itself. Clear them after this kit
+version is applied; the role jobs do not write new ones.
 
 **Set a destination for its alerts.** Without one, alerts stay in the server's
 journal and nobody is told; the monitoring play and `openctem-verify` print a
@@ -1078,7 +1077,8 @@ after `git pull`.
   and its log moves to the journal. The old container's log goes with it.
 - Statements slower than 2 s are now logged, with placeholders
   (`openctem_pg_log_slow_ms: -1` turns that off).
-- `openctem-verify` may warn about role passwords in `pg_stat_statements`; see
+- `openctem-verify` may warn about statements that set a role password in
+  `pg_stat_statements`; see
   [§3.11](#311-backups-and-monitoring).
 
 **Monitor, logs, time.** Run `playbooks/10-os.yml`, `playbooks/50-openctem.yml`,

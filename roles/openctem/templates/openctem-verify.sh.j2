@@ -158,7 +158,7 @@ if dc config --services | grep -qx tenable-connector; then
 fi
 {% endif %}
 {% if openctem_pg_stat_statements | bool %}
-# Role passwords kept by pg_stat_statements: the count only, never the text, and
+# Statements in pg_stat_statements that set a role password: the count only, never the text, and
 # nothing is cleared here. A warning, never a failure.
 {% raw %}
 # (\x27 is a quote: the pattern matches a password written out in a statement.)
@@ -172,12 +172,12 @@ else
 fi
 case "$n" in
 absent) ;;
-0) ok "no role password in pg_stat_statements (0)" ;;
-''|*[!0-9]*) echo "WARN could not check pg_stat_statements for role passwords" ;;
+0) ok "no statement that sets a role password in pg_stat_statements (0)" ;;
+''|*[!0-9]*) echo "WARN could not check pg_stat_statements for role statements" ;;
 *)
-	echo "WARN $n statement(s) in pg_stat_statements hold a role password. Clear exactly those with:"
+	echo "WARN $n statement(s) in pg_stat_statements set a role password. Clear exactly those with:"
 	echo "     sudo docker compose -p $PROJECT -f $ROOT/compose.yml exec -T postgres psql -U postgres -d openctem -c \"SELECT pg_stat_statements_reset(userid, dbid, queryid) FROM pg_stat_statements WHERE query ~* '$pw_stmt'\""
-	echo "     Clearing helps once the server release with the repaired role script runs: the script runs at every start."
+	echo "     The role jobs do not write new ones."
 	;;
 esac
 {% endraw %}

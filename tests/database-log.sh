@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What the database writes to its log, on the rendered files: safe settings and
 # the journal for PostgreSQL, no slow line from backups and restores, role jobs
-# that record nothing, and openctem-verify's count of recorded role passwords
+# that record nothing, and openctem-verify's count of statements that set a role password
 # (run with a stub docker). Needs ansible-core and PyYAML.
 #   tests/database-log.sh [workdir]
 set -euo pipefail
@@ -79,18 +79,18 @@ verify() { # verify <render> <count> [fail]
 		bash "$work/$1/scripts/openctem-verify" > "$work/out" 2>&1 || true
 }
 verify default 0
-grep -q '^OK .*no role password in pg_stat_statements' "$work/out" || fail "count 0 is not reported: $(grep -i statements "$work/out")"
+grep -q '^OK .*no statement that sets a role password in pg_stat_statements' "$work/out" || fail "count 0 is not reported: $(grep -i statements "$work/out")"
 verify default 3
 line="$(grep '^WARN .*pg_stat_statements' "$work/out")" || fail "count 3 gives no warning"
 case "$line" in *" 3 "*) ;; *) fail "the warning lacks the count: $line" ;; esac
 grep -q "pg_stat_statements_reset(userid, dbid, queryid)" "$work/out" || fail "no command to clear the rows"
-! grep -q '^FAIL .*pg_stat_statements' "$work/out" || fail "recorded statements must not fail a deploy"
+! grep -q '^FAIL .*pg_stat_statements' "$work/out" || fail "role statements must not fail a deploy"
 ! grep -q 'pg_stat_statements_reset' "$work/calls" || fail "verify cleared rows by itself"
 q="$(grep 'FROM pg_stat_statements' "$work/calls")"
 case "$q" in *"SELECT count(*) FROM pg_stat_statements"*) ;; *) fail "verify reads more than the count: $q" ;; esac
 verify default "" fail
 grep -q '^WARN could not check pg_stat_statements' "$work/out" || fail "a failed query is not reported"
-! grep -q 'no role password' "$work/out" || fail "a failed query reads as clean"
+! grep -q 'no statement that sets a role password' "$work/out" || fail "a failed query reads as clean"
 verify default 3 "" 0
 ! grep -q 'pg_stat_statements' "$work/out" || fail "warned before the extension exists (a first install)"
 verify off 3
