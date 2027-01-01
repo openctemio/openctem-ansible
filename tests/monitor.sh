@@ -113,6 +113,7 @@ info*) cat "$STUB/data_root" 2> /dev/null || true ;;
 *" config --services") printf 'api\npostgres\n'; [ ! -e "$STUB/relay-away" ] || echo relay-sensor ;;
 *StartedAt*) echo 2020-01-01T00:00:00Z ;;
 *"SELECT count(*) FROM sensors"*) echo 0 ;;
+*"FROM pg_stat_statements"*) echo 0 ;;
 *" ps -q "*) grep -qx "${*: -1}" "$STUB/stopped" 2> /dev/null || echo "id-${*: -1}" ;;
 inspect*) echo "running healthy" ;;
 *" exec -T gateway "*)

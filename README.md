@@ -430,12 +430,26 @@ disks that hold Docker's data.
 A message that a destination took is logged as `alert sent to webhook`,
 `telegram` or `e-mail` (never the address).
 
-**Logs of gateway, web, console and api** go to the journal, so they are kept
+**Logs of gateway, web, console, api and PostgreSQL** go to the journal, so they are kept
 when a deploy replaces the containers: `journalctl -t openctem-api-1` (the
 container's name), or `docker compose logs` as before. The journal's limit bounds
 them (1 GB / 1 month with the OS baseline, shared with the rest of the journal).
 With `os_baseline_remote_syslog` set they are forwarded with it. On a host
 without journald, set `openctem_app_log_driver: json-file`.
+
+**The database log** (`journalctl -t openctem-postgres-1`) holds no values from
+rows or statement parameters: PostgreSQL writes no parameters and no DETAIL,
+HINT, QUERY or CONTEXT lines (the first line of an error can still quote one
+value). Statements slower than `openctem_pg_log_slow_ms` (2000 ms; -1 is off)
+are logged with placeholders. A statement typed by hand is logged as typed.
+Backups and restores write no slow line. The jobs that run the role statements
+(`db-roles`, `db-grants`) write nothing of them to the log or to
+`pg_stat_statements`, also when one fails.
+
+`openctem-verify` warns when `pg_stat_statements` holds statements that set a
+role password. It prints their number and the command that removes exactly those
+rows, never their text, and removes nothing itself. Clear them after this kit
+version is applied; the role jobs do not write new ones.
 
 **Set a destination for its alerts.** Without one, alerts stay in the server's
 journal and nobody is told; the monitoring play and `openctem-verify` print a
@@ -1056,6 +1070,17 @@ fewer (`1`: the running release only), or `0` / `false` to remove nothing.
 
 ### Changes in the kit that need your attention
 
+**Database log.** Run `playbooks/50-openctem.yml` and `playbooks/55-backup.yml`
+after `git pull`.
+
+- The first apply recreates PostgreSQL (a short interruption): new log settings,
+  and its log moves to the journal. The old container's log goes with it.
+- Statements slower than 2 s are now logged, with placeholders
+  (`openctem_pg_log_slow_ms: -1` turns that off).
+- `openctem-verify` may warn about statements that set a role password in
+  `pg_stat_statements`; see
+  [§3.11](#311-backups-and-monitoring).
+
 **Monitor, logs, time.** Run `playbooks/10-os.yml`, `playbooks/50-openctem.yml`,
 `playbooks/55-backup.yml` and `playbooks/60-monitoring.yml` after `git pull`.
 
@@ -1312,7 +1337,7 @@ requirements.yml         exact collection versions
 inventories/example/     example inventory; copy it outside the repository
 docs/                    Cloudflare, firewall, docs-site page
 scripts/vendor-release.sh   add an OpenCTEM release (reads server/deploy, or api/deploy in releases from before the backend directory rename; the server image is openctem-server from v0.23.0, openctem-api before, both under the key api)
-tests/                   render.yml, vendor-release-layout.sh, gateway-config.sh (a release's gateway accepts the vendored files), console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, recovery-kit.sh, registry-mirror.sh, cloudflared-restart.sh, upgrade-migrations.sh, old-images.sh, monitor.sh, restore-drill.sh, journal-logs.sh, vmware-time.sh, backup-status.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
+tests/                   render.yml, vendor-release-layout.sh, gateway-config.sh (a release's gateway accepts the vendored files), console.sh, feed-relay.sh, mail-relay.sh, audit-sink.sh, custom-image.sh, signer.sh, recovery-kit.sh, registry-mirror.sh, cloudflared-restart.sh, upgrade-migrations.sh, old-images.sh, monitor.sh, restore-drill.sh, journal-logs.sh, database-log.sh, vmware-time.sh, backup-status.sh, smoke.sh (stack in Docker-in-Docker), role-e2e.sh (roles in DinD), edge-sensor.sh (edge roles: rendering per mode, validation)
 ```
 
 Tests never touch your workstation's containers: `tests/smoke.sh` and

@@ -157,6 +157,31 @@ if dc config --services | grep -qx tenable-connector; then
 	fi
 fi
 {% endif %}
+{% if openctem_pg_stat_statements | bool %}
+# Statements in pg_stat_statements that set a role password: the count only, never the text, and
+# nothing is cleared here. A warning, never a failure.
+{% raw %}
+# (\x27 is a quote: the pattern matches a password written out in a statement.)
+pw_stmt='(alter|create)[[:space:]]+(role|user|group)[[:space:]].*password[[:space:]]+e?\x27'
+pg_one() { dc exec -T postgres psql -U postgres -d openctem -qAt -v ON_ERROR_STOP=1 -c "$1" 2> /dev/null; }
+# A first install verifies before the extension exists: nothing to read yet.
+if [ "$(pg_one "SELECT count(*) FROM pg_extension WHERE extname = 'pg_stat_statements'")" = 0 ]; then
+	n=absent
+else
+	n="$(pg_one "SELECT count(*) FROM pg_stat_statements WHERE query ~* '$pw_stmt'")"
+fi
+case "$n" in
+absent) ;;
+0) ok "no statement that sets a role password in pg_stat_statements (0)" ;;
+''|*[!0-9]*) echo "WARN could not check pg_stat_statements for role statements" ;;
+*)
+	echo "WARN $n statement(s) in pg_stat_statements set a role password. Clear exactly those with:"
+	echo "     sudo docker compose -p $PROJECT -f $ROOT/compose.yml exec -T postgres psql -U postgres -d openctem -c \"SELECT pg_stat_statements_reset(userid, dbid, queryid) FROM pg_stat_statements WHERE query ~* '$pw_stmt'\""
+	echo "     The role jobs do not write new ones."
+	;;
+esac
+{% endraw %}
+{% endif %}
 # Would anybody be told about a fault? A warning, never a failure.
 if [ ! -e /etc/systemd/system/openctem-monitor.timer ]; then
 	echo "WARN alerts: the host monitor is not installed, nothing watches this server (playbooks/60-monitoring.yml)"

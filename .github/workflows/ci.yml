@@ -119,6 +119,8 @@ jobs:
         run: tests/restore-drill.sh "$RUNNER_TEMP/restore-drill"
       - name: Application logs go to the journal; HSTS on plain pages (rendering)
         run: tests/journal-logs.sh "$RUNNER_TEMP/journal-logs"
+      - name: Safe database log, quiet backups and role jobs, role statement count (rendering, stub docker)
+        run: tests/database-log.sh "$RUNNER_TEMP/database-log"
       - name: VMware guest tools time sync is turned off, the service never restarted (stub systemctl)
         run: tests/vmware-time.sh "$RUNNER_TEMP/vmware-time"
       - name: Alert setup script (stub curl, what is sent, saved and refused)
