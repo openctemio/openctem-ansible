@@ -70,7 +70,7 @@ docker exec "$name" psql -U postgres -d drill -qtAX -c "$count_sql" > "$w/restor
 tables="$(wc -l < "$w/restored.txt")"
 [ "$tables" -gt 0 ] || die "the restored database has no tables"
 log "database OK: $tables tables restored"
-if dc exec -T postgres psql -U postgres -d openctem -qtAX -c "$count_sql" > "$w/live.txt" 2> /dev/null; then
+if dc exec -T -e PGOPTIONS='-c log_min_duration_statement=-1' postgres psql -U postgres -d openctem -qtAX -c "$count_sql" > "$w/live.txt" 2> /dev/null; then
 	if cmp -s "$w/live.txt" "$w/restored.txt"; then
 		log "row counts equal the running database"
 	else

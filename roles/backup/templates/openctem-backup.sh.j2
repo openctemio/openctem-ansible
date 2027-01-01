@@ -90,7 +90,7 @@ cleanup() {
 trap cleanup EXIT
 
 log "mode=$mode; database -> custom-format dump"
-dc exec -T postgres pg_dump -U postgres -d openctem -Fc --no-owner > "$work/openctem.dump"
+dc exec -T -e PGOPTIONS='-c log_min_duration_statement=-1' postgres pg_dump -U postgres -d openctem -Fc --no-owner > "$work/openctem.dump"
 [ -s "$work/openctem.dump" ] || die "empty dump"
 docker run --rm -i --network none "$PG_IMAGE" pg_restore --list < "$work/openctem.dump" > /dev/null
 

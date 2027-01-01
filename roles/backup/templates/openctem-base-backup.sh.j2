@@ -19,7 +19,7 @@ exec 7> "$BSTATE/base-backup.lock"
 flock -n 7 || wdie "another base backup is running"
 pg="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=postgres | head -n 1)"
 [ -n "$pg" ] || wdie "the postgres container of $PROJECT is not running"
-[ "$(docker exec "$pg" psql -U postgres -d postgres -qtAX -c 'SHOW archive_mode')" = on ] || wdie "archive_mode is off: set openctem_wal_archive and run the openctem play"
+[ "$(docker exec -e PGOPTIONS='-c log_min_duration_statement=-1' "$pg" psql -U postgres -d postgres -qtAX -c 'SHOW archive_mode')" = on ] || wdie "archive_mode is off: set openctem_wal_archive and run the openctem play"
 
 start="$(date -u +%Y%m%dT%H%M%SZ)"
 dir="$WORK/base-$start"
@@ -38,7 +38,7 @@ cleanup() {
 trap cleanup EXIT
 
 wlog "pg_basebackup"
-docker exec "$pg" pg_basebackup -U postgres -D - -Ft -X fetch --checkpoint=fast --no-password | gzip -c > "$dir/base.tar.gz"
+docker exec -e PGOPTIONS='-c log_min_duration_statement=-1' "$pg" pg_basebackup -U postgres -D - -Ft -X fetch --checkpoint=fast --no-password | gzip -c > "$dir/base.tar.gz"
 gzip -t "$dir/base.tar.gz"
 start_wal="$(tar -xzOf "$dir/base.tar.gz" backup_label | sed -n 's/^START WAL LOCATION: .*(file \([0-9A-F]\{24\}\)).*/\1/p')"
 [ "${#start_wal}" = 24 ] || wdie "no start WAL in the backup label"

@@ -179,6 +179,9 @@ openctem_pg_max_wal_size: 1GB
 # Per-statement timing (pg_stat_statements) for performance work. Needs a
 # Postgres restart when changed; the extension is created after the stack starts.
 openctem_pg_stat_statements: true
+# Statements slower than this (milliseconds) go to the database log, with
+# placeholders instead of values. -1 is off.
+openctem_pg_log_slow_ms: 2000
 openctem_pg_shm_size: 256m
 openctem_cpus_api: '2.0'
 openctem_cpus_web: '1.0'

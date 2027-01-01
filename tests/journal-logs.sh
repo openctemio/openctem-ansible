@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The rendered compose file sends the logs of gateway, web, console and api to
-# the journal (kept across deploys, limited by the journal's size limit), and the
+# The rendered compose file sends the logs of gateway, web, console, api and
+# postgres to the journal (kept across deploys, limited by the journal's size limit), and the
 # rendered gateway site sets HSTS on pages that set none. Needs ansible-core and
 # PyYAML (part of ansible-core).
 #   tests/journal-logs.sh [workdir]
@@ -23,7 +23,7 @@ work, bad = sys.argv[1], []
 def services(name):
     with open(f"{work}/{name}/compose.yml") as f:
         return yaml.safe_load(f)["services"]
-apps = ["gateway", "web", "console", "api"]
+apps = ["gateway", "web", "console", "api", "postgres"]
 for name, svc in services("default").items():
     log = svc.get("logging", {})
     if name in apps:

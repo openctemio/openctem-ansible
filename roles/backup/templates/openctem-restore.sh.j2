@@ -70,7 +70,7 @@ if [ -n "$pitr" ]; then
 	trap 'rc=$?; docker rm -f "$cname" > /dev/null 2>&1 || true; docker volume rm "$vol" > /dev/null 2>&1 || true; rm -rf -- "$w"; [ "$rc" = 0 ] || logger -t openctem-restore -p user.err -- "restore by $actor from $src FAILED (exit $rc)"' EXIT
 	pitr_stage "$pitr" "$id" "$w" "$vol"
 	pitr_recover "$pitr" "$w" "$vol" "$cname"
-	docker exec "$cname" pg_dump -U postgres -d openctem -Fc --no-owner > "$w/openctem.dump"
+	docker exec -e PGOPTIONS='-c log_min_duration_statement=-1' "$cname" pg_dump -U postgres -d openctem -Fc --no-owner > "$w/openctem.dump"
 	[ -s "$w/openctem.dump" ] || die "empty dump of the recovered database"
 	docker run --rm -i --network none "$PG_IMAGE" pg_restore --list < "$w/openctem.dump" > /dev/null
 	docker rm -f "$cname" > /dev/null
@@ -117,7 +117,7 @@ fi
 # A failed pg_restore must not leave only an empty database behind: keep the
 # current one (encrypted when backups are) until the restore has succeeded.
 pre="$DEST/pre-restore-$(date -u +%Y%m%dT%H%M%SZ).dump"
-have_db="$(dc exec -T postgres psql -U postgres -d postgres -qtAX -c "SELECT 1 FROM pg_database WHERE datname = 'openctem'" || true)"
+have_db="$(dc exec -T -e PGOPTIONS='-c log_min_duration_statement=-1' postgres psql -U postgres -d postgres -qtAX -c "SELECT 1 FROM pg_database WHERE datname = 'openctem'" || true)"
 if [ "$skip_predump" = yes ]; then
 	log "WARNING: --skip-pre-restore-dump: the current database is NOT saved"
 elif [ "$have_db" != 1 ]; then
@@ -127,9 +127,9 @@ else
 	mkdir -p "$(dirname "$pre")"
 	if [ -s /etc/openctem/backup-recipients.txt ]; then
 		pre="$pre.age"
-		dc exec -T postgres pg_dump -U postgres -d openctem -Fc --no-owner | age -R /etc/openctem/backup-recipients.txt -o "$pre"
+		dc exec -T -e PGOPTIONS='-c log_min_duration_statement=-1' postgres pg_dump -U postgres -d openctem -Fc --no-owner | age -R /etc/openctem/backup-recipients.txt -o "$pre"
 	else
-		dc exec -T postgres pg_dump -U postgres -d openctem -Fc --no-owner > "$pre"
+		dc exec -T -e PGOPTIONS='-c log_min_duration_statement=-1' postgres pg_dump -U postgres -d openctem -Fc --no-owner > "$pre"
 	fi
 	[ -s "$pre" ] || die "the pre-restore dump is empty; nothing was dropped (use --skip-pre-restore-dump if the database cannot be dumped)"
 	chmod 0600 "$pre"
@@ -138,9 +138,9 @@ log "restoring the database (dropped and re-created, then restored)"
 # pg_restore --clean cannot drop the partitions' inherited constraints, so
 # the database is replaced as a whole; db-roles then gives the schema back
 # to the migrator and the app role its grants.
-dc exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 -qX \
+dc exec -T -e PGOPTIONS='-c log_min_duration_statement=-1' postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 -qX \
 	-c "DROP DATABASE IF EXISTS openctem WITH (FORCE)" -c "CREATE DATABASE openctem OWNER postgres" > /dev/null
-dc exec -T postgres pg_restore -U postgres -d openctem --no-owner --exit-on-error < "$w/openctem.dump"
+dc exec -T -e PGOPTIONS='-c log_min_duration_statement=-1' postgres pg_restore -U postgres -d openctem --no-owner --exit-on-error < "$w/openctem.dump"
 
 restore_volume() { # restore_volume <volume> <archive>
 	docker run --rm -i --network none -v "${PROJECT}_$1:/v" "$PG_IMAGE" \
