@@ -224,6 +224,12 @@ very jump. The option is read at the service's next start. The guest's first
 clock at boot still comes from the hypervisor's virtual hardware clock, so keep
 the hypervisor's time right too.
 
+The option needs open-vm-tools 13.0 or later (or a package that backports it).
+Older versions ignore it, so on them the jump can still happen: check with
+`vmtoolsd -v`, and until then turn off "synchronize guest time with host" for
+the virtual machine in the hypervisor, following the VMware documentation for
+all the settings that also cover service starts.
+
 ### 3.5 SSH
 
 ```bash
