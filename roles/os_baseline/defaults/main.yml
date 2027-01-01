@@ -53,3 +53,10 @@ os_baseline_remote_syslog_protocol: tcp
 _os_baseline_packages:
   Debian: { chrony: chrony, auditd: auditd, aide: aide, unattended: unattended-upgrades }
   RedHat: { chrony: chrony, auditd: audit, aide: aide, unattended: dnf-automatic }
+
+# VMware guests with a time service (chrony, timesyncd): turn off all time sync
+# of the guest tools, which otherwise sets the clock from the hypervisor when
+# the tools service starts. Read at the service's next start; the kit never
+# restarts it.
+os_baseline_vmware_timesync_off: true
+os_baseline_vmware_tools_conf: /etc/vmware-tools/tools.conf

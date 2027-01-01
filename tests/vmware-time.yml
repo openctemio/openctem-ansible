@@ -1,0 +1,13 @@
+---
+# Runs roles/os_baseline/tasks/vmware_time.yml against localhost with a stub
+# systemctl and a tools.conf in a work directory (see tests/vmware-time.sh).
+# Touches no real host.
+- name: VMware guest time sync switch with a stub systemctl
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/os_baseline/defaults/main.yml
+  tasks:
+    - name: Run the task file
+      ansible.builtin.include_tasks: ../roles/os_baseline/tasks/vmware_time.yml

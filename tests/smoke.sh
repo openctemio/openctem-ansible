@@ -67,7 +67,7 @@ echo "  $lan at $lan_ip"
 echo "== render $version (no Docker)"
 "$ap" "$kit/tests/render.yml" -e "{\"openctem_egress_allow\": [{\"cidr\": \"$lan_ip/32\", \"port\": 8081}]}" -e "render_dir=$render" -e openctem_root=/work -e openctem_project=octsmoke \
 	-e openctem_state_dir=/work/state -e backup_dir=/work/backups -e backup_state_dir=/work/bstate \
-	-e openctem_app_host=ctem.example.com \
+	-e openctem_app_host=ctem.example.com -e openctem_app_log_driver=json-file \
 	-e openctem_wal_archive=true -e openctem_wal_spool_dir=/work/wal-spool -e backup_wal_bucket=smoke-bucket \
 	-e backup_wal_remote_conf=/work/secrets/backup_remote.conf < /dev/null > "$render/render.log" 2>&1 || { tail -n 30 "$render/render.log"; exit 1; }
 

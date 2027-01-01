@@ -279,6 +279,9 @@ sudo openctem-restore-drill --pitr "2026-10-18 14:02:00 UTC" /root/drill.key
 
 It recovers a throwaway Postgres, checks it has tables and prints how long it took:
 record that as the restore time. It touches neither the stack nor the spool.
+A drill that passed writes `/var/lib/openctem-backup/drill_last_success` (time,
+backup or target, duration); the monitor warns when none passed for
+`monitoring_drill_max_age_days` (35) days.
 
 ## Monitoring
 

@@ -23,5 +23,8 @@ http://:80 {
 	handle @ci_pipeline {
 		import to_api
 	}
+	# Plain web pages get HSTS too; "?" keeps a header that is already set. This
+	# host only: no includeSubDomains, no preload.
+	header ?Strict-Transport-Security "max-age=31536000"
 	import openctem
 }

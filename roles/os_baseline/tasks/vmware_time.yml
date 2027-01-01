@@ -1,0 +1,35 @@
+---
+# A VMware guest gets one source of time. open-vm-tools sets the guest clock
+# from the hypervisor when its service starts, also with periodic sync off; a
+# hypervisor with a wrong clock then moves this one by hours. [timeSync]
+# disable-all=true turns all of it off.
+#
+# Nothing here restarts the tools service: a restart before the option is read
+# makes that very jump. The option is read at its next start.
+# Only asked: systemctl changes nothing here.
+- name: Time service of this VMware guest # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl is-active chrony.service chronyd.service systemd-timesyncd.service
+  register: os_baseline_vmware_time_service
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - os_baseline_vmware_timesync_off | bool
+    - ansible_virtualization_type == 'VMware'
+    - ansible_virtualization_role == 'guest'
+
+- name: Is open-vm-tools configured here
+  ansible.builtin.stat:
+    path: "{{ os_baseline_vmware_tools_conf | dirname }}"
+  register: os_baseline_vmware_tools_dir
+  when: os_baseline_vmware_time_service.rc | default(1) == 0
+
+- name: Turn off the guest tools' time sync (never restarts the tools service)
+  community.general.ini_file:
+    path: "{{ os_baseline_vmware_tools_conf }}"
+    section: timeSync
+    option: disable-all
+    value: "true"
+    no_extra_spaces: true
+    mode: "0644"
+  when: os_baseline_vmware_tools_dir.stat.isdir | default(false)

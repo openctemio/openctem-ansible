@@ -48,3 +48,11 @@ monitoring_email_from: "openctem-monitor@{{ inventory_hostname }}"
 # stands. If the requests stop, the monitor or the server is down and the
 # external service alerts.
 monitoring_deadman_url: ''
+# Clock: told when chrony stepped it by more than this in the last 24 hours, or
+# when it is further off than this now.
+monitoring_clock_step_max_seconds: 60
+monitoring_clock_offset_max_seconds: 1
+# Told when a restart stays pending this long.
+monitoring_restart_pending_days: 7
+# Told when no restore drill passed for this long (with the backup role).
+monitoring_drill_max_age_days: 35

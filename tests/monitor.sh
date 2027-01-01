@@ -127,6 +127,28 @@ inspect*) echo "running healthy" ;;
 	esac ;;
 esac
 S
+# The clock: "chrony" holds "<offset> <leap status>" (no file: chrony is on
+# time), "steps" the journal of chronyd; "ntp" is what timedatectl answers when
+# "no-chronyc" is there. "needs-restart" is the RPM hosts' answer.
+stub journalctl <<'S'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB/journalctl.args"
+cat "$STUB/steps" 2> /dev/null || true
+S
+stub chronyc <<'S'
+#!/usr/bin/env bash
+[ ! -e "$STUB/no-chronyc" ] || exit 127
+read -r off leap < <(cat "$STUB/chrony" 2> /dev/null || echo "0.000012 Normal")
+printf 'Reference ID    : 0A000001 (ntp.example)\nSystem time     : %s seconds fast of NTP time\nLeap status     : %s\n' "$off" "$leap"
+S
+stub timedatectl <<'S'
+#!/usr/bin/env bash
+cat "$STUB/ntp" 2> /dev/null || echo yes
+S
+stub needs-restarting <<'S'
+#!/usr/bin/env bash
+[ ! -e "$STUB/needs-restart" ]
+S
 export PATH="$work/bin:$PATH"
 
 n=0
@@ -134,7 +156,8 @@ scene() { # scene <render>: a fresh host with that rendered monitor
 	n=$((n + 1))
 	host="$work/host$n"
 	export STUB="$host/stub"
-	mkdir -p "$STUB" "$host/etc" "$host/units" "$host/backup" "$host/sbin"
+	mkdir -p "$STUB" "$host/etc" "$host/units" "$host/backup" "$host/sbin" "$host/run"
+	echo boot-1 > "$host/boot_id"
 	echo 1800000000 > "$STUB/now"
 	echo 10 > "$STUB/disk"
 	: > "$STUB/answers"; : > "$STUB/sent"; : > "$STUB/args"; : > "$STUB/journal"
@@ -143,6 +166,7 @@ scene() { # scene <render>: a fresh host with that rendered monitor
 		sed -e "s|/var/lib/openctem-monitor|$host/state|g" -e "s|/etc/openctem/|$host/etc/|g" \
 			-e "s|/var/lib/openctem-backup|$host/backup|g" -e "s|/etc/systemd/system/|$host/units/|g" \
 			-e "s|/var/lib/aide/|$host/aide/|g" -e "s|/usr/local/sbin/|$host/sbin/|g" \
+			-e "s|/var/run/reboot-required|$host/run/reboot-required|g" -e "s|/proc/sys/kernel/random/boot_id|$host/boot_id|g" \
 			"$work/$1/scripts/$s" > "$host/$s"
 		chmod +x "$host/$s"
 	done
@@ -329,6 +353,75 @@ echo postgres > "$STUB/stopped"; verify --deploy
 for f in roles/openctem/tasks/deploy.yml roles/openctem/tasks/rollback.yml roles/backup/templates/openctem-restore.sh.j2; do
 	! grep -E 'sbin/openctem-verify$' "$f" || bad "$f calls openctem-verify without --deploy"
 done
+
+# --- The clock. A step of more than 60 s in the last day, or an offset of more
+# than 1 s, is told; chrony puts the time back, so only the journal shows a jump.
+stepped() { echo "System clock was stepped by $1 seconds" >> "$STUB/steps"; }
+for step in 14400.000000 -14400.000000 60.500000; do
+	scene protected; healthy; stepped "$step"; run
+	alerted "clock was stepped" "a step of $step s"
+done
+grep -e '--since 24 hours ago' "$STUB/journalctl.args" > /dev/null || bad "the journal is not asked for the last day only: $(cat "$STUB/journalctl.args")"
+scene protected; healthy; stepped 60.000000; stepped -0.734000; run
+quiet "steps of 60 s and less"
+scene protected; healthy; echo "1.000000 Normal" > "$STUB/chrony"; run
+quiet "an offset of 1 s"
+scene protected; healthy; echo "1.010000 Normal" > "$STUB/chrony"; run
+alerted "clock is 1.01" "an offset over 1 s"
+scene protected; healthy; echo "0.000000 Not synchronised" > "$STUB/chrony"; run
+alerted "clock is not synchronised" "chrony without a source"
+scene protected; healthy; : > "$STUB/no-chronyc"; run
+quiet "no chronyc, timedatectl says synchronised"
+scene protected; healthy; : > "$STUB/no-chronyc"; echo no > "$STUB/ntp"; run
+alerted "clock is not synchronised" "no chronyc, timedatectl says no"
+
+# --- A restart that stays pending for more than 7 days.
+week=$((7 * 86400))
+pending() { : > "$host/run/reboot-required"; touch -d "@$(cat "$STUB/now")" "$host/run/reboot-required"; }
+for kind in flag rpm; do
+	scene protected; healthy
+	if [ "$kind" = flag ]; then pending; else : > "$STUB/needs-restart"; fi
+	run; quiet "$kind: a restart pending since now"
+	later "$week"
+	# Later updates write the flag again: the first time counts.
+	[ "$kind" != flag ] || pending
+	run; quiet "$kind: pending for 7 days"
+	later 60; run
+	alerted "restart has been pending" "$kind: pending for over 7 days"
+done
+scene protected; healthy; pending; later $((week + 60)); run
+alerted "restart has been pending" "a flag older than the monitor"
+scene protected; healthy; : > "$STUB/needs-restart"; run; later $((week + 60)); echo boot-2 > "$host/boot_id"; run
+quiet "a restart happened and another is pending since then"
+scene protected; healthy; : > "$STUB/needs-restart"; run; rm "$STUB/needs-restart"; run
+later $((week + 60)); : > "$STUB/needs-restart"; run
+quiet "a pending restart that went away starts again"
+
+# --- The restore drill: older than 35 days, or never done within 35 days.
+drill_limit=$((35 * 86400))
+installed() { : > "$host/units/openctem-backup.service"; echo 0 > "$host/backup/last_exit"; fresh; }
+fresh() { cat "$STUB/now" > "$host/backup/last_success"; }
+drilled() { printf 'time=%s\nbackup=20270101T000000Z\nduration_seconds=90\n' "$(($(cat "$STUB/now") - $1))" > "$host/backup/drill_last_success"; }
+scene protected; healthy; installed; drilled "$drill_limit"; run
+quiet "a drill 35 days ago"
+scene protected; healthy; installed; drilled $((drill_limit + 60)); run
+alerted "restore drill" "a drill over 35 days ago"
+scene protected; healthy; installed; run
+quiet "no drill yet, right after the backups were installed"
+later "$drill_limit"; fresh; run; quiet "no drill for 35 days"
+later 60; fresh; run
+alerted "no restore drill" "no drill for over 35 days"
+scene protected; healthy; run; later $((drill_limit * 2)); run
+quiet "no backups installed: no drill is asked for"
+
+# --- A message that was taken is logged by the kind of channel, never its address.
+scene protected; healthy; webhook; telegram; mailto; echo 90 > "$STUB/disk"; run
+for channel in webhook telegram e-mail; do
+	grep "alert sent to $channel" "$STUB/journal" > /dev/null || bad "the send by $channel is not logged: $(cat "$STUB/journal")"
+done
+! grep -qE 'hooks\.example|bot1|1:key|-100|ops@example|monitor@example' "$STUB/journal" || bad "the journal holds a token or an address: $(cat "$STUB/journal")"
+scene protected; healthy; webhook; echo 90 > "$STUB/disk"; answer https://hooks.example/x 500; run
+! grep -q 'alert sent to' "$STUB/journal" || bad "a refused message is logged as sent"
 
 [ "$failed" = 0 ] || exit 1
 echo "monitor: all cases pass"
