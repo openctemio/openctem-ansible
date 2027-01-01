@@ -266,6 +266,16 @@ Run it on the console or an interactive SSH session. The credentials are
 printed once, and the service sets `logging: driver: none` so nothing keeps
 them. Do not redirect the output.
 
+## A feed relay on another host
+
+For a release flagged `relay_tokens`, the directory carries
+`scripts/openctem-relay-command`. It prints one block to paste on the host that
+runs the relay sensor ([FEED-RELAY.md](FEED-RELAY.md)):
+
+```sh
+sudo scripts/openctem-relay-command
+```
+
 ## The proxy in front
 
 With `openctem_ingress: loopback` the gateway speaks plain HTTP on

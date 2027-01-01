@@ -123,6 +123,8 @@ and `objects.githubusercontent.com`, or your mirror). It needs nothing else.
 The relay image is pinned in `versions.yml` (`openctem_sensor_relay_version`,
 `openctem_sensor_relay_image`). Bump both together with a sensor release; the
 next OpenCTEM stage verifies the new digest and recreates the relay, which
-keeps its identity. With a registry mirror (`openctem_registry_mirror`), copy
+keeps its identity. CI runs
+`tests/relay-image.sh` when these pins change: it checks the signature and
+starts the image once, locked down. With a registry mirror (`openctem_registry_mirror`), copy
 the relay image to `<mirror>/sensor` with its digest preserved
 (`skopeo copy --preserve-digests`). `scripts/mirror-images.sh` does not copy it.

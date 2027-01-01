@@ -81,6 +81,7 @@
         - {role: openctem, src: openctem-secrets.sh.j2, dest: scripts/openctem-secrets, mode: '0750'}
         - {role: openctem, src: openctem-verify.sh.j2, dest: scripts/openctem-verify, mode: '0750'}
         - {role: openctem, src: openctem-bootstrap-admin.sh.j2, dest: scripts/openctem-bootstrap-admin, mode: '0750'}
+        - {role: openctem, src: openctem-relay-command.sh.j2, dest: scripts/openctem-relay-command, mode: '0750'}
 
     # The signer's key is not one of the files openctem-secrets writes, and the
     # signer will not start without it. The Ansible path creates it in

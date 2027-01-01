@@ -347,6 +347,8 @@ services:
     environment:
       APP_NAME: openctem
       APP_ENV: production
+      # How this server was installed, so the console names the right commands.
+      OPENCTEM_INSTALL_KIND: kit
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: "8080"
       # X-Real-IP / X-Forwarded-For believed from the gateway and web only.
