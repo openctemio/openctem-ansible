@@ -9,15 +9,17 @@ picks **This platform**.
 
 - The image `ghcr.io/openctemio/connector-tenable` (pinned in `versions.yml`,
   its keyless signature at that tag checked before it is pulled), run in
-  managed mode. It enrolls as a sensor of the installation's single
-  organization.
+  managed mode. It enrolls as a sensor of one organization: the only one of
+  the installation, or the one a platform owner names.
 - It holds **no Tenable.sc keys at rest**. When an organization uses it, the
   platform sends it the organization's Tenable.sc address and API keys sealed,
   per job.
 - Until an organization picks "This platform" it is an idle process (256 MB and
   0.5 CPU at most, 128 processes).
-- An installation with **more than one organization never uses it**: the
-  platform refuses the choice, and the console shows why.
+- It serves **one organization**. From OpenCTEM v0.38.7, with more than one
+  organization, "This platform" stays off until a platform owner names one in
+  the platform console, **Platform sensors**. Older releases refuse it on an
+  installation with several organizations.
 
 ## Installed by default, and why
 
@@ -43,11 +45,11 @@ release the stage skips it.
    (`octe_` and 49 letters or digits), root only (0400), and keeps it across
    runs. It is never printed or logged; the tasks that carry it use `no_log`.
 2. On every run, after the migrations, the one-shot
-   `tenable-connector-enrollment` registers that token for the installation's
-   one organization (`bootstrap-admin connector-token -if-missing -optional`):
+   `tenable-connector-enrollment` registers that token for the organization the
+   connector serves (`bootstrap-admin connector-token -if-missing -optional`):
    valid 30 days, single use. It exits 0 when it registers, when the token is
    already registered or spent, and when it does not apply (no organization yet,
-   or several organizations): a notice, never a failure.
+   or several and none named): a notice, never a failure.
 3. When the one-shot says it registered a new token, the run restarts the
    connector so it enrolls at once.
 4. If the token expired unused, the one-shot fails: delete
@@ -57,6 +59,21 @@ release the stage skips it.
 **An organization created after the install:** the one-shot registers nothing
 until the organization exists. Run the OpenCTEM stage again after creating it;
 the run registers the token and restarts the connector.
+
+## Give it to another organization
+
+The connector's identity belongs to the organization it enrolled in. After a
+platform owner names another organization under **Platform sensors**, the
+connector of the previous one is revoked. Let it enroll again on the server:
+
+1. Stop it: `sudo docker rm -f "$(sudo docker ps -aq --filter label=com.docker.compose.project=<project> --filter label=com.docker.compose.service=tenable-connector)"`.
+2. Remove its old identity: `sudo docker volume rm <project>_tenable-connector-data`.
+3. Delete `<secrets dir>/tenable_connector_enrollment_token`.
+4. Run the OpenCTEM stage again. It creates a new token, registers it for the
+   named organization and starts the connector.
+
+The console shows the command `./tenable-connector.sh` for this; that script
+belongs to the Compose installation and is not part of this kit.
 
 `sudo openctem-verify` reports the connector: running and enrolled, or running
 and not enrolled yet (a warning, never a rollback).

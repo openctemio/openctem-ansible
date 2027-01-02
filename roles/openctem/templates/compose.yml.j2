@@ -699,9 +699,9 @@ services:
 {% if tenable_connector %}
   # --- Bundled Tenable.sc connector (docs/TENABLE-CONNECTOR.md) ------------------
   # One-shot: registers the installer's single-use connector token (generated on
-  # this server, <secrets>/tenable-connector.env) for the installation's only
-  # organization. Exit 0 also when it is already registered, spent, or not
-  # applicable (no organization yet, or several): a notice on stderr. It prints
+  # this server, <secrets>/tenable-connector.env) for the organization
+  # it serves (the only one, or the one named in the platform console). Exit 0 also when it is already registered, spent, or not
+  # applicable (no organization yet, or several and none named): a notice on stderr. It prints
   # "registered ..." when it registered a new token; the deploy then restarts the
   # connector. Its output holds no secret, so it is kept in the container log.
   tenable-connector-enrollment:
