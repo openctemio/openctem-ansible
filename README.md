@@ -354,8 +354,8 @@ sudo openctem-relay-command
 The stage also installs one small connector container so an organization can
 pick **This platform** in its Tenable.sc integration dialog and install
 nothing itself. It is on by default because it does nothing until an
-organization picks it, holds no Tenable.sc keys at rest, and an installation
-with more than one organization never uses it. It runs on its own network with
+organization picks it and holds no Tenable.sc keys at rest. It serves one
+organization: with several, a platform owner names it in the platform console. It runs on its own network with
 no route to the database, Redis, the API, the signer or the console, and goes
 out through the platform's public URL like the feed relay sensor. Turn it off
 with `openctem_tenable_connector_enabled: false`. **An organization created

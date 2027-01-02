@@ -29,7 +29,7 @@ compose_files=(-f "$ROOT/compose.yml")
 dc() { docker compose -p "$PROJECT" --project-directory "$ROOT" "${compose_files[@]}" "$@"; }
 
 # The job signer's public key, from the signer itself (on this server).
-pub="$(dc run --rm --no-deps -T signer pubkey 2>/dev/null | sed -n 's/^public_key:[[:space:]]*//p')"
+pub="$(dc run --rm --no-deps -T signer pubkey 2>/dev/null | sed -n 's/^public_key:[[:space:]]*//p')" || pub=""
 [ -n "$pub" ] || { echo "could not read the job signer's public key (is the signer running with its key? docker compose logs signer)" >&2; exit 1; }
 
 # bootstrap-admin in its one-shot container (no log driver); it prints the
